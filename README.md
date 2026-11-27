@@ -35,7 +35,86 @@ go run .
 
 学习设计参考[主动回忆实验](https://pubmed.ncbi.nlm.nih.gov/16507066/)、[自我解释实验](https://doi.org/10.1207/s15516709cog1803_3)和[间隔练习实验](https://digitalcommons.usf.edu/psy_facpub/1766/)。研究支持这些学习原则；它们没有为所有人确定一套最优复习间隔，也不预测雅思分数。
 
-## 通过 Jenkins 发布到 Kubernetes
+## 部署到 Kubernetes
+
+### 发布前后端镜像
+
+在有 `kubectl` 权限的管理节点进入项目目录。部署使用当前默认配置，前端和后端分别运行。前端 Service `yuchao-fe` 提供网页，并通过 `yuchao-be:8080` 访问 API。
+
+先核对节点、存储以及已有资源。Linux 主机本身的检查见《Linux 基础信息采集》。
+
+```bash
+kubectl get nodes -L kubernetes.io/hostname
+kubectl get storageclass,pv
+kubectl get deployment,service,pvc
+kubectl get secret yuchao-registry -o custom-columns=NAME:.metadata.name,TYPE:.type
+```
+
+后端需要名为 `yuchao` 的 PVC，数据挂载到 `/data`。已有可用 PVC 时直接复用。如果同一 PVC 仍由旧版 `yuchao` 应用写入，先备份并停下旧版再切换。
+
+有默认 StorageClass 且没有对应 PVC 时，创建 PVC：
+
+```bash
+kubectl apply -f deploy/pvc.yaml
+```
+
+没有默认 StorageClass 时，在选定的工作节点创建新的数据目录。后端的 UID 和 GID 都是 `10001`：
+
+```bash
+mkdir -p /var/lib/yuchao
+chown 10001:10001 /var/lib/yuchao
+chmod 0750 /var/lib/yuchao
+```
+
+回管理节点，把下面的 `node01` 换成所选节点的 `kubernetes.io/hostname` 标签，再创建本地卷和 PVC。PVC 可等后端 Pod 调度时绑定。
+
+```bash
+sed 's/REPLACE_WITH_NODE_HOSTNAME_LABEL/node01/' deploy/local-storage.example.yaml | kubectl apply -f -
+sed '/^spec:/a\  storageClassName: yuchao' deploy/pvc.yaml | kubectl apply -f -
+```
+
+两个 Deployment 引用同一个镜像拉取 Secret `yuchao-registry`。私有仓库需要提前创建这个 `kubernetes.io/dockerconfigjson` Secret。使用有镜像拉取权限的凭据。
+
+Secret 不存在时，在管理节点用临时 Docker 配置登录。将 `registry` 换成镜像拉取地址中的域名，按提示输入用户名和密码。
+
+```bash
+registry='镜像仓库公网域名'
+registry_config=$(mktemp -d)
+printf '{"auths":{"%s":{}}}\n' "$registry" > "$registry_config/config.json"
+docker --config "$registry_config" login "$registry"
+```
+
+看到 `Login Succeeded` 后，创建 Secret 并清理临时配置。
+
+```bash
+kubectl create secret generic yuchao-registry --type=kubernetes.io/dockerconfigjson \
+  --from-file=.dockerconfigjson="$registry_config/config.json"
+rm -f -- "$registry_config/config.json"
+rmdir -- "$registry_config"
+```
+
+把下面两个值换成镜像仓库给出的完整拉取地址，保留版本标签。先部署后端，确认就绪后部署前端。
+
+```bash
+backend_image='完整的后端拉取地址:版本'
+sed "s|__YUCHAO_BACKEND_IMAGE__|$backend_image|g" deploy/backend.yaml | kubectl apply -f -
+kubectl rollout status deployment/yuchao-be --timeout=180s
+```
+
+```bash
+frontend_image='完整的前端拉取地址:版本'
+sed "s|__YUCHAO_FRONTEND_IMAGE__|$frontend_image|g" deploy/frontend.yaml | kubectl apply -f -
+kubectl rollout status deployment/yuchao-fe --timeout=180s
+```
+
+先运行 `kubectl port-forward service/yuchao-fe 8080:8080`。再从同一台机器的另一个终端核对首页和 API，预期都返回 `200`。
+
+```bash
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/samples
+```
+
+### 旧版单镜像流水线
 
 发布前从有权限的终端核对当前集群、工作节点和存储条件：
 
