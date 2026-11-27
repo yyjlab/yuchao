@@ -70,12 +70,19 @@ chmod 0750 /var/lib/yuchao
 kubectl apply -f /opt/yuchao/local-storage.yaml
 ```
 
-两个 Deployment 引用同一个镜像拉取 Secret `yuchao-registry`。私有仓库需要提前创建这个 `kubernetes.io/dockerconfigjson` Secret。使用有镜像拉取权限的凭据。
+**私有镜像仓库的拉取凭据。** 阿里云 ACR 仓库是私有的，拉取镜像需要有读取权限的 ACR 用户名和访问凭证密码。Jenkins 的 `docker login` 保存在它的执行环境里，工作节点拉取镜像时通过 `yuchao-registry` 读取凭据。这个 `kubernetes.io/dockerconfigjson` Secret 在前后端 Pod 所在的 `default` 命名空间创建一次即可。
 
-Secret 不存在时，在管理节点用临时 Docker 配置登录。将 `registry` 换成镜像拉取地址中的域名，按提示输入用户名和密码。
+上面的 Secret 检查返回 `NotFound` 时，按以下方式创建。如果已在 `master01` 当前账号登录，且 `$HOME/.docker/config.json` 仅保存这个 ACR 地址的凭据（凭据直接写在文件中），可以直接复用：
 
 ```bash
-registry='镜像仓库公网域名'
+kubectl create secret generic yuchao-registry --type=kubernetes.io/dockerconfigjson \
+  --from-file=.dockerconfigjson="$HOME/.docker/config.json"
+```
+
+如果只在 Jenkins 中登录过，或当前 Docker 配置无法直接复用，在 `master01` 用临时 Docker 配置登录。按提示输入 ACR 用户名和访问凭证密码。
+
+```bash
+registry=registry.cn-hangzhou.aliyuncs.com
 registry_config=$(mktemp -d)
 printf '{"auths":{"%s":{}}}\n' "$registry" > "$registry_config/config.json"
 docker --config "$registry_config" login "$registry"
@@ -89,6 +96,8 @@ kubectl create secret generic yuchao-registry --type=kubernetes.io/dockerconfigj
 rm -f -- "$registry_config/config.json"
 rmdir -- "$registry_config"
 ```
+
+如果 Pod 报 `FailedToRetrieveImagePullSecret`，先查 `yuchao-registry` 是否在 Pod 所在的命名空间。Secret 建好后 Kubernetes 会自动重试。如果仍报 `insufficient_scope`，再核对凭据里的域名和两个 ACR 仓库的拉取权限。
 
 当前清单使用后端镜像 `:4` 和前端镜像 `:9`。先部署后端，确认就绪后再部署前端。发布新版本时，在对应清单里修改 `image`。
 
