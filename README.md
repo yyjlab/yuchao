@@ -39,7 +39,7 @@ go run .
 
 ### 发布前后端镜像
 
-在有 `kubectl` 权限的管理节点进入项目目录。部署使用当前默认配置，前端和后端分别运行。前端 Service `yuchao-fe` 提供网页，并通过 `yuchao-be:8080` 访问 API。
+在 `master01` 上执行 `kubectl` 命令，可以从任意目录直接读取 GitHub 上的部署清单。部署使用当前默认配置。前端 Service `yuchao-fe` 提供网页，并通过 `yuchao-be:8080` 访问 API。
 
 先核对节点、存储以及已有资源。Linux 主机本身的检查见《Linux 基础信息采集》。
 
@@ -52,13 +52,7 @@ kubectl get secret yuchao-registry -o custom-columns=NAME:.metadata.name,TYPE:.t
 
 后端需要名为 `yuchao` 的 PVC，数据挂载到 `/data`。已有可用 PVC 时直接复用。如果同一 PVC 仍由旧版 `yuchao` 应用写入，先备份并停下旧版再切换。
 
-有默认 StorageClass 且没有对应 PVC 时，创建 PVC：
-
-```bash
-kubectl apply -f deploy/pvc.yaml
-```
-
-没有默认 StorageClass 时，在选定的工作节点创建新的数据目录。后端的 UID 和 GID 都是 `10001`：
+实验集群使用 `node01` 上的本地卷。首次部署先在 `node01` 上创建数据目录。后端的 UID 和 GID 都是 `10001`。
 
 ```bash
 mkdir -p /var/lib/yuchao
@@ -66,11 +60,10 @@ chown 10001:10001 /var/lib/yuchao
 chmod 0750 /var/lib/yuchao
 ```
 
-回管理节点，把下面的 `node01` 换成所选节点的 `kubernetes.io/hostname` 标签，再创建本地卷和 PVC。PVC 可等后端 Pod 调度时绑定。
+回到 `master01`，应用已填好 `node01` 标签的存储清单。PVC 可等后端 Pod 调度时绑定。
 
 ```bash
-sed 's/REPLACE_WITH_NODE_HOSTNAME_LABEL/node01/' deploy/local-storage.example.yaml | kubectl apply -f -
-sed '/^spec:/a\  storageClassName: yuchao' deploy/pvc.yaml | kubectl apply -f -
+kubectl apply -f https://raw.githubusercontent.com/yyjlab/yuchao/main/deploy/local-storage.yaml
 ```
 
 两个 Deployment 引用同一个镜像拉取 Secret `yuchao-registry`。私有仓库需要提前创建这个 `kubernetes.io/dockerconfigjson` Secret。使用有镜像拉取权限的凭据。
@@ -93,17 +86,15 @@ rm -f -- "$registry_config/config.json"
 rmdir -- "$registry_config"
 ```
 
-把下面两个值换成镜像仓库给出的完整拉取地址，保留版本标签。先部署后端，确认就绪后部署前端。
+当前清单使用后端镜像 `:4` 和前端镜像 `:9`。先部署后端，确认就绪后再部署前端。发布新版本时，在对应清单里修改 `image`。
 
 ```bash
-backend_image='完整的后端拉取地址:版本'
-sed "s|__YUCHAO_BACKEND_IMAGE__|$backend_image|g" deploy/backend.yaml | kubectl apply -f -
+kubectl apply -f https://raw.githubusercontent.com/yyjlab/yuchao/main/deploy/backend.yaml
 kubectl rollout status deployment/yuchao-be --timeout=180s
 ```
 
 ```bash
-frontend_image='完整的前端拉取地址:版本'
-sed "s|__YUCHAO_FRONTEND_IMAGE__|$frontend_image|g" deploy/frontend.yaml | kubectl apply -f -
+kubectl apply -f https://raw.githubusercontent.com/yyjlab/yuchao/main/deploy/frontend.yaml
 kubectl rollout status deployment/yuchao-fe --timeout=180s
 ```
 

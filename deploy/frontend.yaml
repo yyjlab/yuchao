@@ -23,7 +23,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: yuchao-fe
-          image: __YUCHAO_FRONTEND_IMAGE__
+          image: registry.cn-hangzhou.aliyuncs.com/yuchao-pro/yuchao-fe:9
           imagePullPolicy: IfNotPresent
           env:
             - name: YUCHAO_BACKEND
