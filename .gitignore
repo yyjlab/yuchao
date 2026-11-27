@@ -1,0 +1,9 @@
+node_modules/
+dist/
+data/
+backups/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.exe
+/.env

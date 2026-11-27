@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: yuchao
+  labels:
+    app.kubernetes.io/name: yuchao
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  progressDeadlineSeconds: 140
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: yuchao
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: yuchao
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        fsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: yuchao
+          image: __YUCHAO_IMAGE__
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: yuchao
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 50m
+              memory: 40Mi
+            limits:
+              cpu: 500m
+              memory: 160Mi
+      volumes:
+        - name: yuchao
+          persistentVolumeClaim:
+            claimName: yuchao
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: yuchao
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: yuchao
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
