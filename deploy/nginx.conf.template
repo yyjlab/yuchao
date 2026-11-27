@@ -1,0 +1,20 @@
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+
+    location = /index.html {
+        add_header Cache-Control no-cache;
+    }
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location /api/ {
+        client_max_body_size 16m;
+        proxy_pass http://${YUCHAO_BACKEND};
+        proxy_set_header Host $host;
+    }
+}
