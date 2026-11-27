@@ -39,7 +39,11 @@ go run .
 
 ### 发布前后端镜像
 
-在 `master01` 上执行 `kubectl` 命令，可以从任意目录直接读取 GitHub 上的部署清单。部署使用当前默认配置。前端 Service `yuchao-fe` 提供网页，并通过 `yuchao-be:8080` 访问 API。
+在 `master01` 上创建清单目录 `/opt/yuchao`，把 [local-storage.yaml](deploy/local-storage.yaml)、[backend.yaml](deploy/backend.yaml) 和 [frontend.yaml](deploy/frontend.yaml) 上传到这个目录。部署命令使用绝对路径和当前默认的 `kubectl` 设置。前端 Service `yuchao-fe` 提供网页，并通过 `yuchao-be:8080` 访问 API。
+
+```bash
+mkdir -p /opt/yuchao
+```
 
 先核对节点、存储以及已有资源。Linux 主机本身的检查见《Linux 基础信息采集》。
 
@@ -63,7 +67,7 @@ chmod 0750 /var/lib/yuchao
 回到 `master01`，应用已填好 `node01` 标签的存储清单。PVC 可等后端 Pod 调度时绑定。
 
 ```bash
-kubectl apply -f https://raw.githubusercontent.com/yyjlab/yuchao/main/deploy/local-storage.yaml
+kubectl apply -f /opt/yuchao/local-storage.yaml
 ```
 
 两个 Deployment 引用同一个镜像拉取 Secret `yuchao-registry`。私有仓库需要提前创建这个 `kubernetes.io/dockerconfigjson` Secret。使用有镜像拉取权限的凭据。
@@ -89,12 +93,12 @@ rmdir -- "$registry_config"
 当前清单使用后端镜像 `:4` 和前端镜像 `:9`。先部署后端，确认就绪后再部署前端。发布新版本时，在对应清单里修改 `image`。
 
 ```bash
-kubectl apply -f https://raw.githubusercontent.com/yyjlab/yuchao/main/deploy/backend.yaml
+kubectl apply -f /opt/yuchao/backend.yaml
 kubectl rollout status deployment/yuchao-be --timeout=180s
 ```
 
 ```bash
-kubectl apply -f https://raw.githubusercontent.com/yyjlab/yuchao/main/deploy/frontend.yaml
+kubectl apply -f /opt/yuchao/frontend.yaml
 kubectl rollout status deployment/yuchao-fe --timeout=180s
 ```
 
