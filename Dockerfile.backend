@@ -1,4 +1,6 @@
-FROM golang:1.25-bookworm AS build
+ARG BASE_IMAGE_REGISTRY=docker.m.daocloud.io
+
+FROM ${BASE_IMAGE_REGISTRY}/library/golang:1.25-bookworm AS build
 WORKDIR /src
 ARG YUCHAO_GOPROXY=https://goproxy.cn|https://proxy.golang.org|direct
 ENV GOPROXY=$YUCHAO_GOPROXY CGO_ENABLED=0
@@ -7,7 +9,7 @@ RUN go mod download
 COPY *.go ./
 RUN go test ./... && go build -trimpath -ldflags="-s -w" -o /yuchao .
 
-FROM debian:bookworm-slim
+FROM ${BASE_IMAGE_REGISTRY}/library/debian:bookworm-slim
 WORKDIR /app
 COPY --from=build /yuchao /app/yuchao
 RUN install -d -m 0750 -o 10001 -g 10001 /data

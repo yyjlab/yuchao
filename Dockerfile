@@ -1,4 +1,6 @@
-FROM node:22-bookworm-slim AS web
+ARG BASE_IMAGE_REGISTRY=docker.m.daocloud.io
+
+FROM ${BASE_IMAGE_REGISTRY}/library/node:22-bookworm-slim AS web
 WORKDIR /src
 ARG NPM_REGISTRY=https://registry.npmmirror.com
 COPY package.json package-lock.json ./
@@ -7,7 +9,7 @@ COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
 RUN npm run build
 
-FROM golang:1.25-bookworm AS backend
+FROM ${BASE_IMAGE_REGISTRY}/library/golang:1.25-bookworm AS backend
 WORKDIR /src
 ARG YUCHAO_GOPROXY=https://goproxy.cn|https://proxy.golang.org|direct
 ENV GOPROXY=$YUCHAO_GOPROXY CGO_ENABLED=0
@@ -16,7 +18,7 @@ RUN go mod download
 COPY *.go ./
 RUN go test ./... && go build -trimpath -ldflags="-s -w" -o /yuchao .
 
-FROM debian:bookworm-slim
+FROM ${BASE_IMAGE_REGISTRY}/library/debian:bookworm-slim
 WORKDIR /app
 COPY --from=backend /yuchao /app/yuchao
 COPY --from=web /src/dist /app/dist
