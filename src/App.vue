@@ -4,6 +4,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import TrainingPractice from './TrainingPractice.vue'
 import { drills, type Drill } from './training'
 
+const wordAudio = import.meta.glob<string>('./pronunciation/*.wav', { eager: true, query: '?url', import: 'default' })
+
 const categories = {
   listening: '听力', reading: '阅读', writing: '写作', speaking: '口语',
   vocabulary: '词汇', devops: '运维英语',
@@ -47,6 +49,7 @@ const attempt = ref('')
 const explanation = ref('')
 const revealed = ref(false)
 const audioMessage = ref('')
+let wordPlayer: HTMLAudioElement | undefined
 const history = ref<Review[]>([])
 const historyLoading = ref(false)
 const dialogError = ref('')
@@ -136,6 +139,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('focus', refreshIfNewDay)
   window.clearInterval(dayTimer)
+  stopSound()
 })
 
 function pickView(next: View) {
@@ -177,7 +181,28 @@ function openSample(sample: Sample) {
   if (early && !sample.drill) return
   start(card ?? sample, early)
 }
+function stopSound() {
+  const audio = wordPlayer
+  wordPlayer = undefined
+  audio?.pause()
+  window.speechSynthesis?.cancel()
+}
 function makeSound(value: string) {
+  stopSound()
+  audioMessage.value = ''
+  const source = chosenSample.value?.drill === 'spelling'
+    ? wordAudio['./pronunciation/' + value.trim().toLowerCase() + '.wav']
+    : undefined
+  if (source) {
+    const audio = new Audio(source)
+    wordPlayer = audio
+    const onError = () => {
+      if (wordPlayer === audio) audioMessage.value = '单词音频暂时无法播放，请重试。'
+    }
+    audio.addEventListener('error', onError, { once: true })
+    void audio.play().catch(onError)
+    return
+  }
   const synth = window.speechSynthesis
   const voices = synth?.getVoices().filter(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang))
   const voice = voices?.find(item => item.lang.toLowerCase() === 'en-gb') ?? voices?.[0]
@@ -185,8 +210,6 @@ function makeSound(value: string) {
     audioMessage.value = '当前浏览器未找到本机英语语音。可以稍后再试，或安装系统英文语音包。'
     return
   }
-  audioMessage.value = ''
-  synth.cancel()
   const phrase = new SpeechSynthesisUtterance(value)
   phrase.voice = voice
   phrase.lang = voice.lang
@@ -198,7 +221,7 @@ function makeSound(value: string) {
 }
 function closeDialog() {
   if (busy.value) return
-  window.speechSynthesis?.cancel()
+  stopSound()
   dialog.value?.close()
   mode.value = null
 }
