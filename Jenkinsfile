@@ -5,73 +5,68 @@ pipeline {
     disableConcurrentBuilds()
     timeout(time: 25, unit: 'MINUTES')
   }
-  parameters {
-    booleanParam(name: 'DEPLOY', defaultValue: false, description: '勾选后推送镜像并发布到 Kubernetes')
-    string(name: 'IMAGE_REPO', defaultValue: '', description: '完整镜像仓库，路径末尾为 /yuchao')
-    string(name: 'REGISTRY_CREDENTIAL', defaultValue: 'yuchao-registry', description: 'Jenkins 镜像仓库凭据 ID')
-    string(name: 'KUBECONFIG_CREDENTIAL', defaultValue: 'yuchao-kubeconfig', description: 'Jenkins kubeconfig 文件凭据 ID')
-    string(name: 'KUBE_CONTEXT', defaultValue: '', description: '部署目标 context')
+  environment {
+    ACR_HOST = 'registry.cn-hangzhou.aliyuncs.com'
+    ACR_NAMESPACE = 'yuchao-pro'
   }
   stages {
-    stage('检出') {
+    stage('检出和准备') {
       steps {
         checkout scm
         script {
-          def sha = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
-          def repo = params.IMAGE_REPO.trim()
-          if (params.DEPLOY) {
-            if (!(repo ==~ '[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9][a-z0-9._-]*)*/yuchao')) {
-              error('IMAGE_REPO 需填写完整的镜像仓库地址，路径末尾为 /yuchao')
-            }
-            if (!params.KUBE_CONTEXT.trim()) {
-              error('KUBE_CONTEXT 需填写已确认的目标集群')
-            }
-            env.YUCHAO_REGISTRY = repo.split('/')[0]
-          } else {
-            repo = 'yuchao'
+          def app = env.JOB_BASE_NAME
+          def dockerfile = [
+            'yuchao-fe': 'Dockerfile.frontend',
+            'yuchao-be': 'Dockerfile.backend'
+          ][app]
+          if (!dockerfile) {
+            error("无法识别 Job ${app}。请使用 yuchao-fe 或 yuchao-be。")
           }
-          env.YUCHAO_IMAGE = repo + ':' + sha + '-' + env.BUILD_NUMBER
+
+          def sha = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+          env.YUCHAO_APP = app
+          env.YUCHAO_DOCKERFILE = dockerfile
+          env.YUCHAO_IMAGE = "${env.ACR_HOST}/${env.ACR_NAMESPACE}/${env.YUCHAO_APP}:${sha}-${env.BUILD_NUMBER}"
         }
+        sh '''#!/bin/sh
+set -eu
+docker info --format '{{.ServerVersion}}'
+namespace=$(kubectl get "deployment/$YUCHAO_APP" -o jsonpath='{.metadata.namespace}')
+[ "$namespace" = default ] || {
+  echo "目标 Deployment 位于 $namespace，预期为 default" >&2
+  exit 1
+}
+'''
       }
     }
-    stage('构建与测试') {
+    stage('构建镜像') {
       steps {
-        sh 'docker build -t "$YUCHAO_IMAGE" .'
+        sh 'docker build -f "$YUCHAO_DOCKERFILE" -t "$YUCHAO_IMAGE" .'
       }
     }
     stage('推送镜像') {
-      when { expression { params.DEPLOY } }
       steps {
-        withCredentials([usernamePassword(credentialsId: params.REGISTRY_CREDENTIAL, usernameVariable: 'YU_REGISTRY_USER', passwordVariable: 'YU_REGISTRY_PASSWORD')]) {
-          sh '''#!/bin/sh
-set -eu
-set +x
-DOCKER_CONFIG=$(mktemp -d)
-export DOCKER_CONFIG
-trap 'rm -f -- "$DOCKER_CONFIG/config.json"; rmdir -- "$DOCKER_CONFIG"' EXIT
-printf '%s' "$YU_REGISTRY_PASSWORD" | docker login "$YUCHAO_REGISTRY" -u "$YU_REGISTRY_USER" --password-stdin
-docker push "$YUCHAO_IMAGE"
-'''
-        }
+        sh 'docker push "$YUCHAO_IMAGE"'
       }
     }
     stage('发布到 Kubernetes') {
-      when { expression { params.DEPLOY } }
       steps {
-        withCredentials([file(credentialsId: params.KUBECONFIG_CREDENTIAL, variable: 'YU_KUBECONFIG')]) {
-          withEnv(['YU_CONTEXT=' + params.KUBE_CONTEXT.trim()]) {
-            sh '''#!/bin/sh
+        sh '''#!/bin/sh
 set -eu
-kubectl --kubeconfig "$YU_KUBECONFIG" --context "$YU_CONTEXT" -n yuchao get pvc yuchao
-rendered=$(mktemp)
-trap 'rm -f -- "$rendered"' EXIT
-sed "s|__YUCHAO_IMAGE__|$YUCHAO_IMAGE|g" deploy/app.yaml > "$rendered"
-kubectl --kubeconfig "$YU_KUBECONFIG" --context "$YU_CONTEXT" -n yuchao apply -f "$rendered"
-kubectl --kubeconfig "$YU_KUBECONFIG" --context "$YU_CONTEXT" -n yuchao rollout status deployment/yuchao --timeout=150s
+kubectl set image "deployment/$YUCHAO_APP" "$YUCHAO_APP=$YUCHAO_IMAGE"
+kubectl rollout status "deployment/$YUCHAO_APP" --timeout=180s
 '''
-          }
-        }
       }
+    }
+  }
+  post {
+    cleanup {
+      sh '''#!/bin/sh
+[ -n "${YUCHAO_IMAGE:-}" ] || exit 0
+if docker image inspect "$YUCHAO_IMAGE" >/dev/null 2>&1; then
+  docker image rm "$YUCHAO_IMAGE" || echo "本地镜像清理失败：$YUCHAO_IMAGE" >&2
+fi
+'''
     }
   }
 }
