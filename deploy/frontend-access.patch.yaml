@@ -1,0 +1,36 @@
+spec:
+  template:
+    spec:
+      securityContext:
+        fsGroup: 101
+      containers:
+        - name: yuchao-fe
+          env:
+            - name: YUCHAO_ACCESS_MODE
+              value: https
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTPS
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+              scheme: HTTPS
+          volumeMounts:
+            - name: yuchao-access
+              mountPath: /run/yuchao-access
+              readOnly: true
+      volumes:
+        - name: yuchao-access
+          secret:
+            secretName: yuchao-access
+            defaultMode: 0440
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+              - key: htpasswd
+                path: htpasswd

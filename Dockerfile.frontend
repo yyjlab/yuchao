@@ -12,7 +12,9 @@ RUN npm run build
 
 FROM ${NGINX_IMAGE}
 ENV YUCHAO_BACKEND=yuchao-be:8080 \
-    NGINX_ENVSUBST_FILTER=^YUCHAO_BACKEND$
+    YUCHAO_ACCESS_MODE=internal \
+    NGINX_ENVSUBST_FILTER="^(YUCHAO_BACKEND|YUCHAO_ACCESS_MODE)$"
 COPY deploy/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY deploy/nginx.internal.conf deploy/nginx.https.conf /etc/nginx/yuchao/
 COPY --from=build /src/dist/ /usr/share/nginx/html/
 EXPOSE 8080
