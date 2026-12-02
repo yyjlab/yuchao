@@ -1,25 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import dictionaryUrl from './word-dictionary.json?url'
+import { dictionaryEntry, loadWordDictionary, type Dictionary } from './word-dictionary'
 
 defineProps<{ audioMessage: string }>()
 const emit = defineEmits<{ lookup: []; play: [word: string] }>()
 
-type Entry = [phonetic: string, meanings: string[]]
-type Dictionary = Record<string, Entry>
-
-const selected = shallowRef<{ word: string; text: string; target: HTMLElement; bounds: DOMRect }>()
+const selected = shallowRef<{ words: string[]; text: string; target: HTMLElement; bounds: DOMRect }>()
 const dictionary = shallowRef<Dictionary>()
 const dictionaryFailed = ref(false)
 const popup = ref<HTMLElement>()
 let loading = false
 let selectionTimer: number | undefined
 
-const entry = computed(() => {
-  const word = selected.value?.word
-  const entries = dictionary.value
-  return word && entries && Object.hasOwn(entries, word) ? entries[word] : undefined
-})
+const results = computed(() => [...new Set(selected.value?.words)].map(word => ({
+  word,
+  entry: dictionaryEntry(dictionary.value, word),
+})))
+const singleEntry = computed(() => selected.value?.words.length === 1 ? results.value[0]?.entry : undefined)
 
 const placement = computed(() => {
   const bounds = selected.value?.bounds
@@ -42,9 +39,7 @@ async function loadDictionary() {
   loading = true
   dictionaryFailed.value = false
   try {
-    const response = await fetch(dictionaryUrl)
-    if (!response.ok) throw new Error('Dictionary unavailable')
-    dictionary.value = (await response.json() as { entries: Dictionary }).entries
+    dictionary.value = await loadWordDictionary()
   } catch {
     dictionaryFailed.value = true
   } finally {
@@ -67,14 +62,14 @@ function showSelection() {
   const element = node instanceof Element ? node : node.parentElement
   const source = element?.closest('[data-word-lookup]')
   const text = selection.toString().trim().replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu, '')
-  const word = text.toLowerCase().replace(/[‘’]/g, "'")
-  if (!source || word.length > 64 || !/^[a-z]+(?:['-][a-z]+)*$/.test(word)) {
+  const words = text.toLowerCase().replace(/[‘’]/g, "'").split(/\s+/)
+  if (!source || text.length > 100 || words.length > 6 || words.some(word => !/^[a-z]+(?:['-][a-z]+)*$/.test(word))) {
     dismiss()
     return
   }
 
-  if (selected.value?.word !== word) emit('lookup')
-  selected.value = { text, word, target: source.closest<HTMLDialogElement>('dialog[open]') ?? document.body, bounds: range.getBoundingClientRect() }
+  if (selected.value?.text !== text) emit('lookup')
+  selected.value = { text, words, target: source.closest<HTMLDialogElement>('dialog[open]') ?? document.body, bounds: range.getBoundingClientRect() }
   void loadDictionary()
 }
 
@@ -117,16 +112,23 @@ onUnmounted(() => {
   <Teleport v-if="selected" :to="selected.target">
     <aside ref="popup" class="word-lookup" :style="placement" aria-label="划词结果">
       <div class="word-lookup-header">
-        <div><strong lang="en">{{ selected.text }}</strong><span v-if="entry?.[0]" class="word-lookup-ipa">/{{ entry[0] }}/</span></div>
+        <div><strong lang="en">{{ selected.text }}</strong><span v-if="singleEntry?.[0]" class="word-lookup-ipa">/{{ singleEntry[0] }}/</span></div>
         <button class="icon-button" type="button" aria-label="关闭划词结果" @click="dismiss">×</button>
       </div>
       <div aria-live="polite">
         <p v-if="dictionaryFailed">词典暂时无法加载，请重新选词。</p>
         <p v-else-if="!dictionary">正在查词…</p>
-        <ul v-else-if="entry"><li v-for="meaning in entry[1]" :key="meaning">{{ meaning }}</li></ul>
+        <ul v-else-if="singleEntry"><li v-for="meaning in singleEntry[1]" :key="meaning">{{ meaning }}</li></ul>
+        <ul v-else-if="selected.words.length > 1" class="word-lookup-breakdown">
+          <li v-for="result in results" :key="result.word">
+            <strong lang="en">{{ result.word }}</strong>
+            <span v-if="result.entry?.[0]" class="word-lookup-ipa"> /{{ result.entry[0] }}/</span>
+            <span class="word-lookup-meaning">{{ result.entry?.[1][0] ?? '暂未收录' }}</span>
+          </li>
+        </ul>
         <p v-else>词库暂未收录这个词。</p>
       </div>
-      <button class="text-button" type="button" @click="emit('play', selected.word)">听发音</button>
+      <button class="text-button" type="button" @click="emit('play', selected.words.join(' '))">听发音</button>
       <p v-if="audioMessage" class="word-lookup-ipa" role="status">{{ audioMessage }}</p>
     </aside>
   </Teleport>
@@ -152,4 +154,6 @@ onUnmounted(() => {
 .word-lookup-header .word-lookup-ipa { display: block; }
 .word-lookup p, .word-lookup ul { margin: 6px 0; }
 .word-lookup ul { list-style: none; padding: 0; }
+.word-lookup-breakdown li + li { margin-top: 6px; }
+.word-lookup-meaning { display: block; }
 </style>

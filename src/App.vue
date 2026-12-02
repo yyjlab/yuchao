@@ -2,7 +2,9 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 import TrainingPractice from './TrainingPractice.vue'
+import FrequencyPractice from './FrequencyPractice.vue'
 import WordLookup from './WordLookup.vue'
+import { playFrequencyAudio } from './frequency-audio'
 import { drills, type Drill } from './training'
 
 const wordAudio = import.meta.glob<string>('./pronunciation/*.wav', { eager: true, query: '?url', import: 'default' })
@@ -53,14 +55,16 @@ const explanation = ref('')
 const revealed = ref(false)
 const audioMessage = ref('')
 const lookupAudioMessage = ref('')
+const courseAudioMessage = ref('')
 let wordPlayer: HTMLAudioElement | undefined
+let frequencyPlayback: AbortController | undefined
 const history = ref<Review[]>([])
 const historyLoading = ref(false)
 const dialogError = ref('')
 const categoryFilter = ref<Category | 'all'>('all')
 const notebookFilter = ref('')
 const showArchived = ref(false)
-const libraryTab = ref<Drill | 'general'>('spelling')
+const libraryTab = ref<Drill | 'general' | 'frequency'>('spelling')
 const freePractice = ref(false)
 const visibleSamples = computed(() => samples.value.filter(item => (item.drill ?? 'general') === libraryTab.value))
 const chosenSample = computed(() => {
@@ -190,9 +194,11 @@ function stopSound() {
   const audio = wordPlayer
   wordPlayer = undefined
   audio?.pause()
+  frequencyPlayback?.abort()
+  frequencyPlayback = undefined
   window.speechSynthesis?.cancel()
 }
-function makeSound(value: string, status = audioMessage) {
+function makeSound(value: string, status = audioMessage, useFrequencyAudio = false) {
   stopSound()
   status.value = ''
   const source = wordAudio['./pronunciation/' + value.trim().toLowerCase() + '.wav']
@@ -206,6 +212,20 @@ function makeSound(value: string, status = audioMessage) {
     void audio.play().catch(onError)
     return
   }
+  if (useFrequencyAudio) {
+    const playback = new AbortController()
+    frequencyPlayback = playback
+    status.value = '正在加载发音…'
+    void playFrequencyAudio(value, playback.signal).catch(() => false).then(played => {
+      if (playback.signal.aborted) return
+      status.value = ''
+      if (!played) speakWithDevice(value, status)
+    })
+    return
+  }
+  speakWithDevice(value, status)
+}
+function speakWithDevice(value: string, status: typeof audioMessage) {
   const synth = window.speechSynthesis
   const voices = synth?.getVoices().filter(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang))
   const voice = voices?.find(item => item.lang.toLowerCase() === 'en-gb') ?? voices?.[0]
@@ -223,7 +243,14 @@ function makeSound(value: string, status = audioMessage) {
   synth.speak(phrase)
 }
 function playLookupWord(word: string) {
-  makeSound(word, lookupAudioMessage)
+  makeSound(word, lookupAudioMessage, true)
+}
+function playCourseWord(word: string) {
+  makeSound(word, courseAudioMessage, true)
+}
+function clearCourseAudio() {
+  stopSound()
+  courseAudioMessage.value = ''
 }
 function closeDialog() {
   if (busy.value) return
@@ -432,8 +459,11 @@ async function restoreBackup() {
           <div class="drill-tabs" role="group" aria-label="选择训练方式">
             <button v-for="tab in drills" :key="tab.id" type="button" :aria-pressed="libraryTab === tab.id" @click="libraryTab = tab.id">{{ tab.label }}</button>
             <button type="button" :aria-pressed="libraryTab === 'general'" @click="libraryTab = 'general'">综合练习</button>
+            <button type="button" :aria-pressed="libraryTab === 'frequency'" @click="libraryTab = 'frequency'">3500 高频词</button>
           </div>
-          <div class="library-grid">
+          <FrequencyPractice v-if="libraryTab === 'frequency'" :audio-message="courseAudioMessage"
+            @play="playCourseWord" @change-word="clearCourseAudio" />
+          <div v-else class="library-grid">
             <article v-for="sample in visibleSamples" :key="sample.key" class="panel library-card">
               <span class="tag">{{ categories[sample.category] }}</span>
               <h2>{{ sample.title }}</h2>
