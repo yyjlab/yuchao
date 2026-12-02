@@ -20,6 +20,7 @@ type Sample = CardInput & { key: string; title: string; drill?: Drill; goalWords
 type Activity = { day: string; reviews: number; recalled: number }
 type Dashboard = { cards: Card[]; reviewedToday: number; now: string; activity?: Activity[] }
 type Review = { id: number; result: Result; attempt: string; explanation: string; reviewedAt: string }
+type BackupPreview = { version: number; exportedAt: string; cards: number; reviews: number }
 
 const nav: { id: View; label: string; icon: string }[] = [
   { id: 'today', label: '今日练习', icon: '⌂' },
@@ -41,6 +42,7 @@ const feedback = ref('')
 const busy = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
 const importFile = ref<HTMLInputElement | null>(null)
+const pendingRestore = ref<{ file: File; preview: BackupPreview } | null>(null)
 const mode = ref<'add' | 'practice' | 'history' | null>(null)
 const chosen = ref<Card | Sample | null>(null)
 const editId = ref<number | null>(null)
@@ -100,6 +102,7 @@ const activityRate = computed(() => activityTotal.value
 const formatter = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric' })
 const today = computed(() => new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date(data.value.now)))
 const prettyDate = (value: string) => formatter.format(new Date(value))
+const backupDate = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short' })
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   let response: Response
@@ -302,17 +305,35 @@ async function exportBackup() {
   } catch (cause) { feedback.value = message(cause) }
   finally { busy.value = false }
 }
-async function restoreBackup(event: Event) {
+const backupPayload = (file: File): RequestInit => ({
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: file,
+})
+
+async function previewBackup(event: Event) {
   const field = event.currentTarget as HTMLInputElement
   const file = field.files?.[0]
   field.value = ''
   if (!file) return
+  pendingRestore.value = null
   if (file.size > 16 * 1024 * 1024) { feedback.value = '备份不能超过 16 MiB。'; return }
   busy.value = true
+  feedback.value = '正在核对备份…'
   try {
-    const result = await request<{ cards: number; reviews: number }>('/api/restore', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: file,
-    })
+    const preview = await request<BackupPreview>('/api/restore/preview', backupPayload(file))
+    pendingRestore.value = { file, preview }
+    feedback.value = ''
+  } catch (cause) { feedback.value = message(cause) }
+  finally { busy.value = false }
+}
+
+async function restoreBackup() {
+  const selected = pendingRestore.value
+  if (!selected || busy.value || data.value.cards.length) return
+  busy.value = true
+  feedback.value = '正在恢复备份…'
+  try {
+    const result = await request<{ cards: number; reviews: number }>('/api/restore', backupPayload(selected.file))
+    pendingRestore.value = null
     await load()
     feedback.value = '恢复完成：' + result.cards + ' 条错题，' + result.reviews + ' 条复习记录。'
   } catch (cause) { feedback.value = message(cause) }
@@ -499,9 +520,18 @@ async function restoreBackup(event: Event) {
               <p>导出包含错题、复习结果和下次日期的 JSON。换节点或集群时，在新的空实例里恢复。</p>
               <div class="actions">
                 <button class="primary" :disabled="busy || !ready" @click="exportBackup">下载备份</button>
-                <button class="secondary" :disabled="busy || !ready || Boolean(data.cards.length)" @click="importFile?.click()">恢复备份</button>
-                <input ref="importFile" type="file" accept=".json,application/json" hidden @change="restoreBackup">
+                <button class="secondary" :disabled="busy || !ready || Boolean(data.cards.length)" @click="importFile?.click()">选择备份</button>
+                <input ref="importFile" type="file" accept=".json,application/json" hidden @change="previewBackup">
               </div>
+              <section v-if="pendingRestore" class="answer" aria-label="备份恢复预览">
+                <strong>{{ pendingRestore.file.name }}</strong>
+                <p>版本 {{ pendingRestore.preview.version }} · <time :datetime="pendingRestore.preview.exportedAt">{{ backupDate.format(new Date(pendingRestore.preview.exportedAt)) }}</time></p>
+                <p>{{ pendingRestore.preview.cards }} 条错题 · {{ pendingRestore.preview.reviews }} 条复习记录</p>
+                <div class="actions">
+                  <button class="primary" type="button" :disabled="busy || Boolean(data.cards.length)" @click="restoreBackup">确认恢复</button>
+                  <button class="text-button" type="button" :disabled="busy" @click="pendingRestore = null">取消</button>
+                </div>
+              </section>
               <p v-if="data.cards.length" class="muted">当前已有记录，可在空实例中恢复备份。</p>
             </section>
           </div>

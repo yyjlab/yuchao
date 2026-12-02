@@ -74,6 +74,7 @@ func TestRestoreRejectsInvalidReference(t *testing.T) {
 	now := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
 	handler := newTestApp(t, now)
 	bad := []byte(`{"app":"yuchao","version":1,"exportedAt":"2026-11-27T13:00:00Z","cards":[],"reviews":[{"id":1,"cardId":999,"result":"retry","attempt":"","explanation":"","reviewedAt":"2026-11-27T13:00:00Z"}]}`)
+	call(t, handler, "POST", "/api/restore/preview", bad, 400)
 	call(t, handler, "POST", "/api/restore", bad, 400)
 	call(t, handler, "GET", "/api/cards", nil, 200)
 }
@@ -179,9 +180,48 @@ func TestTrainingExercisesAndMigration(t *testing.T) {
 func TestRestoreVersionOne(t *testing.T) {
 	a := newTestApp(t, time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC))
 	old := []byte(`{"app":"yuchao","version":1,"exportedAt":"2026-11-27T13:00:00Z","cards":[{"id":7,"prompt":"旧题","answer":"old answer","category":"reading","reason":"","source":"","stage":1,"dueAt":"2026-11-28T16:00:00Z","createdAt":"2026-11-27T12:00:00Z"}],"reviews":[{"id":4,"cardId":7,"result":"pass","attempt":"old answer","explanation":"旧笔记","reviewedAt":"2026-11-27T12:00:00Z"}]}`)
+	preview := call(t, a, "POST", "/api/restore/preview", old, 200)
+	if !bytes.Contains(preview, []byte(`"version":1`)) {
+		t.Fatalf("unexpected v1 backup preview: %s", preview)
+	}
 	call(t, a, "POST", "/api/restore", old, 200)
 	got := call(t, a, "GET", "/api/backup", nil, 200)
 	if !bytes.Equal(bytes.Replace(old, []byte(`"version":1`), []byte(`"version":2`), 1), got) {
 		t.Fatalf("old backup did not round-trip: %s", got)
+	}
+}
+
+func TestRestorePreviewLeavesDataUntouched(t *testing.T) {
+	now := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
+	source := newTestApp(t, now)
+	card := []byte(`{"prompt":"A saved card","answer":"参考答案","category":"reading"}`)
+	call(t, source, "POST", "/api/cards", card, 201)
+	call(t, source, "POST", "/api/cards/1/review", []byte(`{"result":"pass"}`), 200)
+	backup := call(t, source, "GET", "/api/backup", nil, 200)
+
+	target := newTestApp(t, now)
+	before := call(t, target, "GET", "/api/backup", nil, 200)
+	for i := 0; i < 2; i++ {
+		got := call(t, target, "POST", "/api/restore/preview", backup, 200)
+		var preview struct {
+			Version    int    `json:"version"`
+			ExportedAt string `json:"exportedAt"`
+			Cards      int    `json:"cards"`
+			Reviews    int    `json:"reviews"`
+		}
+		if err := json.Unmarshal(got, &preview); err != nil || preview.Version != backupVersion || preview.ExportedAt != stamp(now) || preview.Cards != 1 || preview.Reviews != 1 {
+			t.Fatalf("unexpected backup preview: %s", got)
+		}
+	}
+	if got := call(t, target, "GET", "/api/backup", nil, 200); !bytes.Equal(got, before) {
+		t.Fatalf("preview changed target data: %s", got)
+	}
+
+	call(t, target, "POST", "/api/cards", []byte(`{"prompt":"New target card","answer":"继续保留","category":"reading"}`), 201)
+	before = call(t, target, "GET", "/api/backup", nil, 200)
+	call(t, target, "POST", "/api/restore/preview", backup, 409)
+	call(t, target, "POST", "/api/restore", backup, 409)
+	if got := call(t, target, "GET", "/api/backup", nil, 200); !bytes.Equal(got, before) {
+		t.Fatalf("refused restore changed target data: %s", got)
 	}
 }

@@ -210,6 +210,7 @@ func (a *app) routes(webDir string) http.Handler {
 	mux.HandleFunc("GET /api/samples", a.samples)
 	mux.HandleFunc("POST /api/samples/{key}/review", a.sampleReview)
 	mux.HandleFunc("GET /api/backup", a.backup)
+	mux.HandleFunc("POST /api/restore/preview", a.previewRestore)
 	mux.HandleFunc("POST /api/restore", a.restore)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, 404, "接口不存在") })
 	files := http.FileServer(http.Dir(webDir))
@@ -516,13 +517,47 @@ func validateBackup(in *Backup) error {
 	return nil
 }
 
-func (a *app) restore(w http.ResponseWriter, r *http.Request) {
+func readRestoreBackup(w http.ResponseWriter, r *http.Request) *Backup {
 	var in Backup
 	if !readJSON(w, r, &in, backupLimit) {
-		return
+		return nil
 	}
 	if err := validateBackup(&in); err != nil {
 		fail(w, 400, err.Error())
+		return nil
+	}
+	return &in
+}
+
+const restoreTargetHasData = "SELECT EXISTS(SELECT 1 FROM cards) OR EXISTS(SELECT 1 FROM reviews)"
+
+func checkRestoreTarget(w http.ResponseWriter, row *sql.Row) bool {
+	var exists int
+	if err := row.Scan(&exists); err != nil {
+		dbError(w, err)
+		return false
+	}
+	if exists != 0 {
+		fail(w, 409, "只允许恢复到空实例，现有记录已保留")
+		return false
+	}
+	return true
+}
+
+func (a *app) previewRestore(w http.ResponseWriter, r *http.Request) {
+	in := readRestoreBackup(w, r)
+	if in == nil || !checkRestoreTarget(w, a.db.QueryRowContext(r.Context(), restoreTargetHasData)) {
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"version": in.Version, "exportedAt": in.ExportedAt,
+		"cards": len(in.Cards), "reviews": len(in.Reviews),
+	})
+}
+
+func (a *app) restore(w http.ResponseWriter, r *http.Request) {
+	in := readRestoreBackup(w, r)
+	if in == nil {
 		return
 	}
 	ctx := r.Context()
@@ -532,13 +567,7 @@ func (a *app) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var exists int
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cards) OR EXISTS(SELECT 1 FROM reviews)").Scan(&exists); err != nil {
-		dbError(w, err)
-		return
-	}
-	if exists != 0 {
-		fail(w, 409, "只允许恢复到空实例，现有记录已保留")
+	if !checkRestoreTarget(w, tx.QueryRowContext(ctx, restoreTargetHasData)) {
 		return
 	}
 	for _, c := range in.Cards {
