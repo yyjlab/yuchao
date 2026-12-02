@@ -18,6 +18,8 @@ TATOEBA = "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_
 SENSITIVE = set("arse asshole bastard bitch bloody bullshit cock cunt damn dick fuck fucking "
                 "murder murdered rape rapist sex sexual shit suicide terrorist torture".split())
 SENTENCE = re.compile(r"[A-Z][A-Za-z ,;:'-]*[.!?]")
+# ECDICT lists only some conjugations for be.
+EXTRA_FORMS = {"be": {"am", "are", "were"}}
 
 
 def ranked_words(dictionary):
@@ -42,7 +44,7 @@ def ranked_words(dictionary):
                 rank = (coca == 0, coca or bnc, bnc or 10**9)
                 if word not in ranks or rank < ranks[word]:
                     ranks[word] = rank
-                    forms = set()
+                    forms = set(EXTRA_FORMS.get(word, ()))
                     for field in row["exchange"].lower().split("/"):
                         kind, _, form = field.partition(":")
                         if kind in {"p", "d", "i", "3", "r", "t", "s"} and form != word and TOKEN.fullmatch(form):

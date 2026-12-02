@@ -1,7 +1,7 @@
 {"source":{"frequency": "https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a", "ranking": "ECDICT COCA ranks, then BNC ranks", "sentences": {"url": "https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences_CC0.tsv.bz2", "license": "CC0-1.0", "lastModified": "Sat, 28 Nov 2026 06:38:56 GMT", "sha256": "c2e2edd063a31cbbc8e416a4858225e934bbb0afff485031821e59f230ccf1ca"}},
 "items":[
 ["the",["He sucks all ","the"," air out of me.",8959755]],
-["be",["One day Tom will ","be"," a real boy.",10455240],["been","being","is","was"]],
+["be",["One day Tom will ","be"," a real boy.",10455240],["am","are","been","being","is","was","were"]],
 ["and",["I put on my robe ","and"," wizard hat.",11049051]],
 ["of",["I added some ","of"," your own to it.",11178897]],
 ["a",["I wish I could go to ","a"," ball.",9847203]],
