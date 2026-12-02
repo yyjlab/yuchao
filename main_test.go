@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,7 @@ func TestRestoreRejectsInvalidReference(t *testing.T) {
 func TestLibraryReviewEditArchiveAndRestore(t *testing.T) {
 	now := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
 	a := newTestApp(t, now)
+	call(t, a, "GET", "/api/cards/1/history", nil, 404)
 	payload := []byte(`{"result":"retry","attempt":"8:50","explanation":"混淆了 fifteen 和 fifty"}`)
 	call(t, a, "POST", "/api/samples/train-time/review", payload, 200)
 	call(t, a, "POST", "/api/samples/train-time/review", payload, 409)
@@ -188,6 +190,82 @@ func TestRestoreVersionOne(t *testing.T) {
 	got := call(t, a, "GET", "/api/backup", nil, 200)
 	if !bytes.Equal(bytes.Replace(old, []byte(`"version":1`), []byte(`"version":2`), 1), got) {
 		t.Fatalf("old backup did not round-trip: %s", got)
+	}
+}
+
+func TestOpenDBMigratesVersionOne(t *testing.T) {
+	now := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "legacy.sqlite")
+	legacy, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = legacy.Exec(`
+		CREATE TABLE cards (id INTEGER PRIMARY KEY, prompt TEXT NOT NULL, answer TEXT NOT NULL,
+			category TEXT NOT NULL, reason TEXT NOT NULL, source TEXT NOT NULL, stage INTEGER NOT NULL,
+			due_at TEXT NOT NULL, created_at TEXT NOT NULL);
+		CREATE TABLE reviews (id INTEGER PRIMARY KEY, card_id INTEGER NOT NULL REFERENCES cards(id),
+			result TEXT NOT NULL CHECK(result IN ('pass', 'retry')), attempt TEXT NOT NULL,
+			explanation TEXT NOT NULL, reviewed_at TEXT NOT NULL);
+		CREATE INDEX reviews_date ON reviews(reviewed_at);
+		INSERT INTO cards VALUES (7,'Old prompt','Old answer','reading','','',1,'2026-11-28T16:00:00Z','2026-11-27T12:00:00Z');
+		INSERT INTO reviews VALUES (4,7,'pass','Old attempt','Old note','2026-11-27T12:00:00Z');
+		PRAGMA user_version = 1;
+	`)
+	closeErr := legacy.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+
+	db, err := openDB(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	handler := (&app{db: db, now: func() time.Time { return now }}).routes(t.TempDir())
+	var backup Backup
+	if err := json.Unmarshal(call(t, handler, "GET", "/api/backup", nil, 200), &backup); err != nil {
+		t.Fatal(err)
+	}
+	if len(backup.Cards) != 1 || backup.Cards[0].ID != 7 || backup.Cards[0].Stage != 1 ||
+		backup.Cards[0].DueAt != "2026-11-28T16:00:00Z" || backup.Cards[0].Archived {
+		t.Fatalf("unexpected migrated cards: %+v", backup.Cards)
+	}
+	if len(backup.Reviews) != 1 || backup.Reviews[0].CardID != 7 || backup.Reviews[0].Attempt != "Old attempt" {
+		t.Fatalf("unexpected migrated reviews: %+v", backup.Reviews)
+	}
+}
+
+func TestConcurrentRestoreOnlyWritesOnce(t *testing.T) {
+	now := time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC)
+	source := newTestApp(t, now)
+	call(t, source, "POST", "/api/cards", []byte(`{"category":"reading","prompt":"Saved card","answer":"Saved answer"}`), 201)
+	call(t, source, "POST", "/api/cards/1/review", []byte(`{"result":"pass"}`), 200)
+	backup := call(t, source, "GET", "/api/backup", nil, 200)
+	target := newTestApp(t, now)
+
+	start := make(chan struct{})
+	results := make(chan int, 2)
+	for range 2 {
+		go func() {
+			<-start
+			r := httptest.NewRequest(http.MethodPost, "/api/restore", bytes.NewReader(backup))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			target.ServeHTTP(w, r)
+			results <- w.Code
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if min(first, second) != http.StatusOK || max(first, second) != http.StatusConflict {
+		t.Fatalf("concurrent restores returned %d and %d", first, second)
+	}
+	if got := call(t, target, "GET", "/api/backup", nil, 200); !bytes.Equal(got, backup) {
+		t.Fatalf("unexpected restored data: %s", got)
 	}
 }
 

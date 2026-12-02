@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import courseUrl from './frequency-course.json?url'
 import { dictionaryEntry, loadWordDictionary, type Dictionary } from './word-dictionary'
 
@@ -12,7 +12,7 @@ type Progress = { word: string; sentences: Record<string, string> }
 const progressKey = 'yuchao-frequency-progress-v1'
 const repeatCount = 6
 const patterns = [
-  { label: 'because ＋ 从句 · 说明原因', example: 'I read every day because I enjoy stories.', cue: /\bbecause\s+[a-z]/i },
+  { label: 'because ＋ 从句 · 说明原因', example: 'I read every day because I enjoy stories.', cue: /\bbecause\s+(?!of\b)[a-z]/i },
   { label: 'when ＋ 从句 · 说明时间', example: 'I take notes when I read a new book.', cue: /\bwhen\s+[a-z]/i },
   { label: 'if ＋ 从句 · 表达条件', example: 'If it rains, we will stay indoors.', cue: /\bif\s+[a-z]/i },
   { label: 'although ＋ 从句 · 表达让步', example: 'Although it was late, we kept working.', cue: /\balthough\s+[a-z]/i },
@@ -22,9 +22,9 @@ const patterns = [
   { label: 'while ＋ 从句 · 表达同时发生', example: 'We talked while we waited for the bus.', cue: /\bwhile\s+[a-z]/i },
 ]
 
-function readProgress(): Progress {
+function parseProgress(raw: string | null): Progress {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(progressKey) ?? 'null')
+    const value: unknown = JSON.parse(raw ?? 'null')
     if (value && typeof value === 'object' && 'word' in value && typeof value.word === 'string' &&
       'sentences' in value && value.sentences && typeof value.sentences === 'object') {
       return {
@@ -38,7 +38,7 @@ function readProgress(): Progress {
   return { word: '', sentences: {} }
 }
 
-const progress = ref(readProgress())
+const progress = ref(parseProgress(null))
 const items = shallowRef<Item[]>([])
 const dictionary = shallowRef<Dictionary>()
 const loading = ref(false)
@@ -64,12 +64,20 @@ const clue = computed(() => {
   return entry.value[1].slice(0, 2).map(meaning => meaning.replace(target, '____')).join('；')
 })
 
-function persist() {
+function persist(word: string, text?: string) {
   try {
-    localStorage.setItem(progressKey, JSON.stringify(progress.value))
+    const next = parseProgress(localStorage.getItem(progressKey))
+    next.word = word
+    if (text !== undefined) {
+      next.sentences = { ...next.sentences, [word]: text }
+    }
+    localStorage.setItem(progressKey, JSON.stringify(next))
+    progress.value = next
     storageMessage.value = ''
+    return true
   } catch {
     storageMessage.value = '当前浏览器无法保存学习进度。'
+    return false
   }
 }
 
@@ -78,14 +86,15 @@ function goTo(next: number, savePosition = true) {
   index.value = next
   jumpRank.value = next + 1
   const [word, source] = items.value[next]
-  progress.value.word = word
+  if (savePosition) {
+    persist(word)
+    emit('changeWord')
+  }
   sentence.value = Object.hasOwn(progress.value.sentences, word) ? progress.value.sentences[word] : ''
   revealed.value = source === null || Boolean(sentence.value)
   guess.value = ''
   fillMessage.value = ''
   composeMessage.value = ''
-  emit('changeWord')
-  if (savePosition) persist()
 }
 
 async function load() {
@@ -131,15 +140,21 @@ function saveSentence() {
     return
   }
   if (!pattern.value.cue.test(text)) {
-    composeMessage.value = '请加上本组句型中的关键词。'
+    composeMessage.value = '请按本组示例使用句型。'
     return
   }
-  progress.value.sentences = { ...progress.value.sentences, [word]: text }
-  persist()
-  composeMessage.value = '已记录造句。'
+  composeMessage.value = persist(word, text) ? '已记录造句。' : ''
 }
 
-onMounted(load)
+onMounted(() => {
+  try {
+    progress.value = parseProgress(localStorage.getItem(progressKey))
+  } catch {
+    storageMessage.value = '当前浏览器无法读取学习进度。'
+  }
+  void load()
+})
+onUnmounted(() => emit('changeWord'))
 </script>
 
 <template>

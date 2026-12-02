@@ -40,10 +40,10 @@ const replyForms: Record<string, string[]> = {
   salad: ['salads'], desk: ['desks'], room: ['rooms'],
 }
 
-function loadSave(): Save {
+function parseSave(raw: string | null): Save {
   const progress: Save = { active: quests[0].id, runs: Object.fromEntries(quests.map(quest => [quest.id, initialRun()])) }
   try {
-    const saved: Partial<Save> | null = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+    const saved: Partial<Save> | null = JSON.parse(raw ?? 'null')
     if (quests.some(quest => quest.id === saved?.active) && saved?.active) progress.active = saved.active
     for (const quest of quests) {
       const run = saved?.runs?.[quest.id]
@@ -52,7 +52,7 @@ function loadSave(): Save {
       const missed = [...new Set(run.missed.filter(word => words.has(word)))]
       const limit = run.step === 'review' ? missed.length : quest.tasks[run.task].blanks.length
       if (Number.isInteger(run.blank) && run.blank >= 0 && run.blank < limit) {
-        progress.runs[quest.id] = { ...run, missed }
+        progress.runs[quest.id] = { task: run.task, blank: run.blank, step: run.step, missed }
       }
     }
   } catch {
@@ -61,9 +61,16 @@ function loadSave(): Save {
   return progress
 }
 
-const save = ref(loadSave())
+const storageMessage = ref('')
+const save = ref(parseSave(null))
+try {
+  save.value = parseSave(localStorage.getItem(storageKey))
+} catch {
+  storageMessage.value = '此浏览器暂时无法读取闯关进度。'
+}
 const quest = computed(() => quests.find(item => item.id === save.value.active) ?? quests[0])
 const run = computed(() => save.value.runs[quest.value.id])
+let lastSavedRun = JSON.stringify(run.value)
 const task = computed(() => quest.value.tasks[run.value.task])
 const chapterWords = computed(() => quest.value.tasks.flatMap(item => item.blanks))
 const review = computed(() => chapterWords.value.filter(blank => run.value.missed.includes(blank.word)))
@@ -81,17 +88,31 @@ const showExample = ref(false)
 const guess = ref('')
 const reply = ref('')
 const feedback = ref('')
-const storageMessage = ref('')
 const dictionary = ref<Dictionary>()
 const clue = computed(() => dictionaryEntry(dictionary.value, blank.value?.word ?? ''))
 
-function persist() {
+function persist(updateRun = true) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(save.value))
+    const next = parseSave(localStorage.getItem(storageKey))
+    next.active = quest.value.id
+    const storedRun = JSON.stringify(next.runs[next.active])
+    if (updateRun && storedRun !== lastSavedRun) {
+      save.value = next
+      lastSavedRun = storedRun
+      resetControls()
+      storageMessage.value = '已载入其他标签页更新的闯关进度。'
+      focusStage()
+      return false
+    }
+    if (updateRun) next.runs[next.active] = run.value
+    localStorage.setItem(storageKey, JSON.stringify(next))
+    save.value = next
+    lastSavedRun = JSON.stringify(run.value)
     storageMessage.value = ''
   } catch {
     storageMessage.value = '此浏览器暂时无法保存闯关进度。'
   }
+  return true
 }
 
 function resetControls() {
@@ -111,15 +132,20 @@ function focusStage() {
 }
 
 function openQuest(id: string) {
-  save.value.active = id
+  if (quest.value.id !== id) {
+    save.value.active = id
+    lastSavedRun = JSON.stringify(run.value)
+  }
   resetControls()
-  persist()
+  persist(false)
   focusStage()
 }
 
 function replay() {
   save.value.runs[quest.value.id] = initialRun()
-  openQuest(quest.value.id)
+  resetControls()
+  persist()
+  focusStage()
 }
 
 function selectRoute(index: number) {
@@ -138,13 +164,14 @@ function selectRoute(index: number) {
 function rememberWord() {
   if (run.value.step === 'fill' && !run.value.missed.includes(blank.value.word)) {
     run.value.missed.push(blank.value.word)
-    persist()
+    return persist()
   }
+  return true
 }
 
 async function revealWord() {
   showHint.value = true
-  rememberWord()
+  if (!rememberWord()) return
   try {
     dictionary.value ??= await loadWordDictionary()
   } catch {
@@ -154,7 +181,7 @@ async function revealWord() {
 
 function submitBlank() {
   if (guess.value.trim().toLowerCase() !== blank.value.word) {
-    rememberWord()
+    if (!rememberWord()) return
     feedback.value = '拼写还不对，可以看提示再试一次。'
     guessInput.value?.focus()
     return
@@ -182,9 +209,10 @@ function submitReply() {
     return
   }
   const pattern = quest.value.pattern
-  const clause = new RegExp('\\b' + pattern + '\\s+[a-z][a-z’\\x27-]*(?:\\s+[a-z][a-z’\\x27-]*)', 'i')
+  const clauseStart = pattern === 'because' ? '(?!of\\b)' : ''
+  const clause = new RegExp('\\b' + pattern + '\\s+' + clauseStart + '[a-z][a-z’\\x27-]*\\s+[a-z][a-z’\\x27-]*', 'i')
   if (!clause.test(reply.value)) {
-    feedback.value = '请在 ' + pattern + ' 后面写一个完整的从句。'
+    feedback.value = '请在 ' + pattern + ' 后面写出主语和动词。'
     return
   }
   resetControls()
@@ -304,7 +332,8 @@ onUnmounted(() => emit('changeTask'))
           <button class="soft-button" type="button" @click="replay">再玩一遍</button>
         </div>
       </template>
-      <p v-if="audioMessage || storageMessage" class="muted" role="status">{{ audioMessage || storageMessage }}</p>
+      <p v-if="audioMessage" class="muted" role="status">{{ audioMessage }}</p>
+      <p v-if="storageMessage" class="muted" role="status">{{ storageMessage }}</p>
     </article>
   </section>
 </template>

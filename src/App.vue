@@ -559,6 +559,7 @@ async function restoreBackup() {
             <section class="panel method">
               <header class="panel-head"><h2>数据备份与恢复</h2></header>
               <p>导出包含错题、复习结果和下次日期的 JSON。换节点或集群时，在新的空实例里恢复。</p>
+              <p class="muted">高频词和闯关进度保存在当前浏览器的访问地址下。</p>
               <div class="actions">
                 <button class="primary" :disabled="busy || !ready" @click="exportBackup">下载备份</button>
                 <button class="secondary" :disabled="busy || !ready || Boolean(data.cards.length)" @click="importFile?.click()">选择备份</button>

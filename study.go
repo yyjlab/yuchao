@@ -180,7 +180,17 @@ func (a *app) history(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	logs, err := readReviews(r.Context(), a.db, id)
+	ctx := r.Context()
+	var exists bool
+	if err := a.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM cards WHERE id=?)", id).Scan(&exists); err != nil {
+		dbError(w, err)
+		return
+	}
+	if !exists {
+		fail(w, 404, "这条错题不存在")
+		return
+	}
+	logs, err := readReviews(ctx, a.db, id)
 	if err != nil {
 		dbError(w, err)
 		return

@@ -27,11 +27,15 @@ pipeline {
           env.YUCHAO_APP = app
           env.YUCHAO_DOCKERFILE = dockerfile
           env.YUCHAO_IMAGE = "${env.ACR_HOST}/${env.ACR_NAMESPACE}/${env.YUCHAO_APP}:${sha}-${env.BUILD_NUMBER}"
+          env.YUCHAO_KUBE_CONTEXT = sh(script: 'kubectl config current-context', returnStdout: true).trim()
+          if (!env.YUCHAO_KUBE_CONTEXT) {
+            error('未设置 Kubernetes context。')
+          }
         }
         sh '''#!/bin/sh
 set -eu
 docker info --format '{{.ServerVersion}}'
-namespace=$(kubectl get "deployment/$YUCHAO_APP" -o jsonpath='{.metadata.namespace}')
+namespace=$(kubectl --context "$YUCHAO_KUBE_CONTEXT" get "deployment/$YUCHAO_APP" -o jsonpath='{.metadata.namespace}')
 [ "$namespace" = default ] || {
   echo "目标 Deployment 位于 $namespace，预期为 default" >&2
   exit 1
@@ -53,8 +57,8 @@ namespace=$(kubectl get "deployment/$YUCHAO_APP" -o jsonpath='{.metadata.namespa
       steps {
         sh '''#!/bin/sh
 set -eu
-kubectl set image "deployment/$YUCHAO_APP" "$YUCHAO_APP=$YUCHAO_IMAGE"
-kubectl rollout status "deployment/$YUCHAO_APP" --timeout=180s
+kubectl --context "$YUCHAO_KUBE_CONTEXT" --namespace default set image "deployment/$YUCHAO_APP" "$YUCHAO_APP=$YUCHAO_IMAGE"
+kubectl --context "$YUCHAO_KUBE_CONTEXT" --namespace default rollout status "deployment/$YUCHAO_APP" --timeout=180s
 '''
       }
     }
