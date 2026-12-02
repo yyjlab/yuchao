@@ -34,7 +34,7 @@ function readSentence() {
 <template>
   <div class="form training-form">
     <p v-if="free" class="muted">自由练习 · 本次练习不计入复习排期</p>
-    <p class="question">{{ prompt }}</p>
+    <p class="question" data-word-lookup>{{ prompt }}</p>
     <template v-if="drill === 'dictation' && !revealed">
       <div v-if="!reading" class="actions">
         <button v-if="audio" class="soft-button" @click="emit('play', audio)">播放句子</button>
@@ -42,7 +42,7 @@ function readSentence() {
       </div>
       <p v-if="audioMessage" class="muted" role="status">{{ audioMessage }}</p>
       <div v-if="reading" class="answer">
-        <p lang="en">{{ answer }}</p>
+        <p lang="en" data-word-lookup>{{ answer }}</p>
         <button class="soft-button" @click="hideSentence">盖住原句，开始默写</button>
       </div>
     </template>
@@ -72,8 +72,8 @@ function readSentence() {
     <template v-if="revealed">
       <div class="answer" role="status">
         <strong>{{ drill === 'composition' ? '参考范文' : check.message }}</strong>
-        <p lang="en">{{ answer }}</p>
-        <small>{{ reason }}</small>
+        <p lang="en" data-word-lookup>{{ answer }}</p>
+        <small data-word-lookup>{{ reason }}</small>
         <button v-if="drill === 'spelling'" class="text-button pronounce" @click="emit('play', answer)">听单词发音</button>
       </div>
       <p v-if="drill === 'spelling' && audioMessage" class="muted" role="status">{{ audioMessage }}</p>

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 import TrainingPractice from './TrainingPractice.vue'
+import WordLookup from './WordLookup.vue'
 import { drills, type Drill } from './training'
 
 const wordAudio = import.meta.glob<string>('./pronunciation/*.wav', { eager: true, query: '?url', import: 'default' })
@@ -49,6 +50,7 @@ const attempt = ref('')
 const explanation = ref('')
 const revealed = ref(false)
 const audioMessage = ref('')
+const lookupAudioMessage = ref('')
 let wordPlayer: HTMLAudioElement | undefined
 const history = ref<Review[]>([])
 const historyLoading = ref(false)
@@ -187,17 +189,15 @@ function stopSound() {
   audio?.pause()
   window.speechSynthesis?.cancel()
 }
-function makeSound(value: string) {
+function makeSound(value: string, status = audioMessage) {
   stopSound()
-  audioMessage.value = ''
-  const source = chosenSample.value?.drill === 'spelling'
-    ? wordAudio['./pronunciation/' + value.trim().toLowerCase() + '.wav']
-    : undefined
+  status.value = ''
+  const source = wordAudio['./pronunciation/' + value.trim().toLowerCase() + '.wav']
   if (source) {
     const audio = new Audio(source)
     wordPlayer = audio
     const onError = () => {
-      if (wordPlayer === audio) audioMessage.value = '单词音频暂时无法播放，请重试。'
+      if (wordPlayer === audio) status.value = '单词音频暂时无法播放，请重试。'
     }
     audio.addEventListener('error', onError, { once: true })
     void audio.play().catch(onError)
@@ -207,7 +207,7 @@ function makeSound(value: string) {
   const voices = synth?.getVoices().filter(voice => voice.localService && /^en(?:-|$)/i.test(voice.lang))
   const voice = voices?.find(item => item.lang.toLowerCase() === 'en-gb') ?? voices?.[0]
   if (!synth || !voice) {
-    audioMessage.value = '当前浏览器未找到本机英语语音。可以稍后再试，或安装系统英文语音包。'
+    status.value = '当前浏览器未找到本机英语语音。可以稍后再试，或安装系统英文语音包。'
     return
   }
   const phrase = new SpeechSynthesisUtterance(value)
@@ -215,9 +215,12 @@ function makeSound(value: string) {
   phrase.lang = voice.lang
   phrase.rate = 0.9
   phrase.onerror = event => {
-    if (!['canceled', 'interrupted'].includes(event.error)) audioMessage.value = '音频播放失败，请重试。'
+    if (!['canceled', 'interrupted'].includes(event.error)) status.value = '音频播放失败，请重试。'
   }
   synth.speak(phrase)
+}
+function playLookupWord(word: string) {
+  makeSound(word, lookupAudioMessage)
 }
 function closeDialog() {
   if (busy.value) return
@@ -413,7 +416,7 @@ async function restoreBackup(event: Event) {
             <article v-for="sample in visibleSamples" :key="sample.key" class="panel library-card">
               <span class="tag">{{ categories[sample.category] }}</span>
               <h2>{{ sample.title }}</h2>
-              <p>{{ sample.prompt }}</p>
+              <p data-word-lookup>{{ sample.prompt }}</p>
               <div class="actions">
                 <template v-if="sampleCards.get(sample.key)?.archived">
                   <span class="date">已归档</span><button class="text-button" @click="showArchived = true; pickView('notes')">去错题记录恢复</button>
@@ -529,7 +532,7 @@ async function restoreBackup(event: Event) {
         <div class="actions"><button class="primary" :disabled="busy" type="submit">{{ editId ? '保存修改' : '保存到待复习' }}</button></div>
       </form>
       <div v-else-if="mode === 'history' && chosen" class="form">
-        <p class="question">{{ chosen.prompt }}</p>
+        <p class="question" data-word-lookup>{{ chosen.prompt }}</p>
         <p v-if="historyLoading" class="muted">正在读取复习历史…</p>
         <p v-else-if="!history.length && !dialogError" class="muted">这道题还没有完成的复习。</p>
         <article v-for="record in history" :key="record.id" class="history-entry">
@@ -545,14 +548,14 @@ async function restoreBackup(event: Event) {
         @play="makeSound" @save="saveReview" @finish="closeDialog" />
       <div v-else-if="mode === 'practice' && chosen" class="form">
         <span class="tag">{{ categories[chosen.category] }}</span>
-        <p class="question">{{ chosen.prompt }}</p>
+        <p class="question" data-word-lookup>{{ chosen.prompt }}</p>
         <div v-if="chosen.audioText" class="actions"><button class="soft-button" @click="makeSound(chosen.audioText)">播放听力</button></div>
         <p v-if="audioMessage" class="muted" role="status">{{ audioMessage }}</p>
         <a v-if="chosen.source" :href="chosen.source" target="_blank" rel="noopener noreferrer">打开原题</a>
         <label>先自己作答<textarea v-model="attempt" maxlength="2000" rows="2" placeholder="写下你记得的答案，也可以先口述。"></textarea></label>
         <div v-if="!revealed" class="actions"><button class="primary" @click="revealed = true">查看参考答案</button></div>
         <template v-else>
-          <div class="answer"><strong>参考答案</strong><p>{{ chosen.answer }}</p><small v-if="chosen.reason">{{ chosen.reason }}</small><p v-if="chosen.audioText" class="audio-script">录音原文 · {{ chosen.audioText }}</p></div>
+          <div class="answer"><strong>参考答案</strong><p data-word-lookup>{{ chosen.answer }}</p><small v-if="chosen.reason" data-word-lookup>{{ chosen.reason }}</small><p v-if="chosen.audioText" class="audio-script" data-word-lookup>录音原文 · {{ chosen.audioText }}</p></div>
           <label>用自己的话解释<textarea v-model="explanation" maxlength="1000" rows="2" placeholder="原来错在哪里？试着换个例子。"></textarea></label>
           <div class="actions">
             <button class="primary" :disabled="busy" @click="saveReview('pass')">想起来了</button>
@@ -562,4 +565,5 @@ async function restoreBackup(event: Event) {
       </div>
     </template>
   </dialog>
+  <WordLookup :audio-message="lookupAudioMessage" @lookup="lookupAudioMessage = ''" @play="playLookupWord" />
 </template>
