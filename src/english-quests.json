@@ -1,0 +1,212 @@
+[
+  {
+    "id": "airport",
+    "title": "机场 · 赶飞机",
+    "subtitle": "登机前 5 分钟，跟着广播找路",
+    "pattern": "because",
+    "completion": "舱门就要关闭时，你和同伴登上了飞机。",
+    "tasks": [
+      {
+        "title": "找登机口",
+        "speaker": "机场广播",
+        "line": "Flight six is ready to board at gate A twelve.",
+        "question": "去哪个登机口？",
+        "choices": [
+          { "label": "Gate A10", "reply": "Flight six is boarding two gates further down." },
+          { "label": "Gate A12", "reply": "You're at the right gate for flight six." },
+          { "label": "Gate B12", "reply": "This is terminal B. Your flight is in terminal A." }
+        ],
+        "answer": 1,
+        "blanks": [
+          { "sentence": "The boarding ____ is A12.", "word": "gate", "hint": "登机口" },
+          { "sentence": "Our ____ to Paris leaves at eleven.", "word": "flight", "hint": "航班" },
+          { "sentence": "Passengers can ____ the plane now.", "word": "board", "hint": "登上飞机" }
+        ],
+        "replyPrompt": "同伴还在商店。告诉他为什么要去登机口。",
+        "replyWord": "gate",
+        "example": "We should go to the gate because boarding starts in five minutes."
+      },
+      {
+        "title": "排队登机",
+        "speaker": "登机口工作人员",
+        "line": "Passengers with a ticket should join the line on the right.",
+        "question": "两人都已有机票，接下来去哪？",
+        "choices": [
+          { "label": "Line on the left", "reply": "This line is for passengers who still need a ticket." },
+          { "label": "Information desk", "reply": "You have your tickets. Follow the sign on the right." },
+          { "label": "Line on the right", "reply": "This is the boarding line. Have your tickets ready." }
+        ],
+        "answer": 2,
+        "blanks": [
+          { "sentence": "Please join the ____ on the right.", "word": "line", "hint": "队伍" },
+          { "sentence": "Scan your ____ before you board.", "word": "ticket", "hint": "机票" },
+          { "sentence": "Every ____ needs a boarding pass.", "word": "passenger", "hint": "乘客" }
+        ],
+        "replyPrompt": "同伴准备去左边。告诉他为什么要排右边的队。",
+        "replyWord": "line",
+        "example": "Let's join the line on the right because we already have tickets."
+      },
+      {
+        "title": "登机口变更",
+        "speaker": "机场广播",
+        "line": "Flight six is delayed. It will now leave from gate B twelve. Have your seat number ready.",
+        "question": "广播之后，应该去哪里？",
+        "choices": [
+          { "label": "Gate B12", "reply": "Welcome to gate B12. Your flight is ready to board." },
+          { "label": "Gate A12", "reply": "Flight six has moved. Check the gate number in the new announcement." },
+          { "label": "Gate C8", "reply": "This gate is for a different flight. Look for terminal B." }
+        ],
+        "answer": 0,
+        "blanks": [
+          { "sentence": "The flight will be late because of a ____.", "word": "delay", "hint": "延误" },
+          { "sentence": "Our ____ is waiting at gate B12.", "word": "plane", "hint": "飞机" },
+          { "sentence": "Our flight will ____ from gate B12.", "word": "leave", "hint": "出发" },
+          { "sentence": "My ____ on the plane is next to the window.", "word": "seat", "hint": "座位" }
+        ],
+        "replyPrompt": "同伴还在 A12。告诉他为什么要换地方。",
+        "replyWord": "leave",
+        "example": "We need to leave this gate because flight six now boards at B12."
+      }
+    ]
+  },
+  {
+    "id": "restaurant",
+    "title": "餐厅 · 点餐结账",
+    "subtitle": "找到座位，选好餐点，付清账单",
+    "pattern": "if",
+    "completion": "你找到了合适的餐点，和同伴一起吃完并结了账。",
+    "tasks": [
+      {
+        "title": "找到座位",
+        "speaker": "餐厅领位员",
+        "line": "Your table is by the window. The menu is already on the table.",
+        "question": "你们应该坐在哪里？",
+        "choices": [
+          { "label": "Table by the door", "reply": "That table is for another group. Look near the window." },
+          { "label": "Table by the window", "reply": "This is your table. Take a look at the menu." },
+          { "label": "Table by the kitchen", "reply": "The window tables are on the other side of the room." }
+        ],
+        "answer": 1,
+        "blanks": [
+          { "sentence": "Could we have a ____ for two?", "word": "table", "hint": "餐桌" },
+          { "sentence": "I'd like to sit by the ____ and look outside.", "word": "window", "hint": "窗户" },
+          { "sentence": "We can look at the ____ before we order.", "word": "menu", "hint": "菜单" }
+        ],
+        "replyPrompt": "同伴想看街景。提出一个入座建议。",
+        "replyWord": "window",
+        "example": "If you want to see the street, let's sit by the window."
+      },
+      {
+        "title": "挑选餐点",
+        "speaker": "服务员",
+        "line": "The soup and cake both contain milk. The salad does not contain milk.",
+        "question": "同伴不喝牛奶，也想避开含奶餐点。选哪道？",
+        "choices": [
+          { "label": "Soup", "reply": "There's milk in the soup. The salad has no milk." },
+          { "label": "Cake", "reply": "This cake contains milk too. Check the other dish." },
+          { "label": "Salad", "reply": "Good choice. The salad has no milk." }
+        ],
+        "answer": 2,
+        "blanks": [
+          { "sentence": "I'll start with a bowl of ____.", "word": "soup", "hint": "汤" },
+          { "sentence": "Could I have coffee with a little ____?", "word": "milk", "hint": "牛奶" },
+          { "sentence": "I'll have a green ____ with no dressing.", "word": "salad", "hint": "沙拉" }
+        ],
+        "replyPrompt": "给同伴用英语推荐一道餐点。",
+        "replyWord": "salad",
+        "example": "If you want to avoid milk, you can order the salad."
+      },
+      {
+        "title": "到柜台付款",
+        "speaker": "服务员",
+        "line": "To pay the check, go to the counter by the door. We take both cash and cards.",
+        "question": "你该去哪里付款？",
+        "choices": [
+          { "label": "Counter by the door", "reply": "You're in the right place. Would you like to pay by card?" },
+          { "label": "Kitchen", "reply": "The kitchen can't take payments. Look by the door." },
+          { "label": "Table", "reply": "You can take the check to the counter by the door." }
+        ],
+        "answer": 0,
+        "blanks": [
+          { "sentence": "Could we have the ____, please?", "word": "check", "hint": "餐厅账单，美式英语" },
+          { "sentence": "Let’s take the check to the ____ by the door.", "word": "counter", "hint": "柜台" },
+          { "sentence": "Can I ____ by card?", "word": "pay", "hint": "付款" },
+          { "sentence": "I'll use my card because I don't have any ____ on me.", "word": "cash", "hint": "现金" }
+        ],
+        "replyPrompt": "同伴只有现金。告诉他可以怎么付款。",
+        "replyWord": "cash",
+        "example": "If you only have cash, you can still pay at the counter."
+      }
+    ]
+  },
+  {
+    "id": "hotel",
+    "title": "酒店 · 办理入住",
+    "subtitle": "出示预订，找到房间和早餐厅",
+    "pattern": "when",
+    "completion": "你完成了入住，也找到了早餐餐厅。旅途任务全部安排妥当。",
+    "tasks": [
+      {
+        "title": "办理入住",
+        "speaker": "酒店门厅工作人员",
+        "line": "Guests with a reservation can check in at the front desk.",
+        "question": "你们已预订房间。先去哪？",
+        "choices": [
+          { "label": "Hotel café", "reply": "The café serves coffee. You'll find check-in across the lobby." },
+          { "label": "Lounge", "reply": "You can wait here, but the staff at the front desk can check you in." },
+          { "label": "Front desk", "reply": "Welcome. May I have the name on your reservation?" }
+        ],
+        "answer": 2,
+        "blanks": [
+          { "sentence": "I have a ____ under the name Lee.", "word": "reservation", "hint": "预订" },
+          { "sentence": "Please check in at the front ____.", "word": "desk", "hint": "前台，front 加哪个词" },
+          { "sentence": "Each ____ receives a room key.", "word": "guest", "hint": "住客" }
+        ],
+        "replyPrompt": "同伴还在路上。告诉他到酒店时该找谁或去哪。",
+        "replyWord": "desk",
+        "example": "When you get to the hotel, go straight to the front desk."
+      },
+      {
+        "title": "找到房间",
+        "speaker": "酒店前台",
+        "line": "Your room is on the third floor. Take the lift next to the front desk.",
+        "question": "电梯里按哪个楼层？",
+        "choices": [
+          { "label": "Third floor", "reply": "You've found the right floor. Your room is down the hall." },
+          { "label": "Second floor", "reply": "Your room is one floor up." },
+          { "label": "Fourth floor", "reply": "You've gone one floor too far." }
+        ],
+        "answer": 0,
+        "blanks": [
+          { "sentence": "Your ____ is number 308.", "word": "room", "hint": "房间" },
+          { "sentence": "Let's take the ____ instead of the stairs.", "word": "lift", "hint": "电梯，英式英语" },
+          { "sentence": "Our room is on the third ____.", "word": "floor", "hint": "楼层" }
+        ],
+        "replyPrompt": "告诉同伴从电梯出来后，到哪里找房间。",
+        "replyWord": "room",
+        "example": "When you leave the lift, our room is at the end of the hall."
+      },
+      {
+        "title": "去吃早餐",
+        "speaker": "酒店前台",
+        "line": "Breakfast starts at seven in the dining room. Take your room key with you.",
+        "question": "早上七点去哪里吃早餐？",
+        "choices": [
+          { "label": "Front desk", "reply": "Ask here about your room. Breakfast is served in the dining room." },
+          { "label": "Dining room", "reply": "Good morning. Breakfast is ready. Please come in." },
+          { "label": "Hotel café", "reply": "The café opens later. The dining room is open now." }
+        ],
+        "answer": 1,
+        "blanks": [
+          { "sentence": "____ starts at seven in the dining room.", "word": "breakfast", "hint": "早餐" },
+          { "sentence": "I can leave my travel ____ in the room.", "word": "bag", "hint": "包" },
+          { "sentence": "Take your room ____ before you leave.", "word": "key", "hint": "钥匙" },
+          { "sentence": "We plan to ____ at this hotel for two nights.", "word": "stay", "hint": "住在、停留" }
+        ],
+        "replyPrompt": "给同伴留条消息，告诉他睡醒后几时去吃早餐。",
+        "replyWord": "breakfast",
+        "example": "When you wake up, meet me for breakfast at seven."
+      }
+    ]
+  }
+]

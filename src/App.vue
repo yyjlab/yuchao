@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 import TrainingPractice from './TrainingPractice.vue'
 import FrequencyPractice from './FrequencyPractice.vue'
@@ -7,6 +7,7 @@ import WordLookup from './WordLookup.vue'
 import { playFrequencyAudio } from './frequency-audio'
 import { drills, type Drill } from './training'
 
+const EnglishQuests = defineAsyncComponent(() => import('./EnglishQuests.vue'))
 const wordAudio = import.meta.glob<string>('./pronunciation/*.wav', { eager: true, query: '?url', import: 'default' })
 
 const categories = {
@@ -64,7 +65,7 @@ const dialogError = ref('')
 const categoryFilter = ref<Category | 'all'>('all')
 const notebookFilter = ref('')
 const showArchived = ref(false)
-const libraryTab = ref<Drill | 'general' | 'frequency'>('spelling')
+const libraryTab = ref<Drill | 'general' | 'frequency' | 'quests'>('spelling')
 const freePractice = ref(false)
 const visibleSamples = computed(() => samples.value.filter(item => (item.drill ?? 'general') === libraryTab.value))
 const chosenSample = computed(() => {
@@ -198,18 +199,21 @@ function stopSound() {
   frequencyPlayback = undefined
   window.speechSynthesis?.cancel()
 }
+function playAudioFile(source: string, status: typeof audioMessage, failure: string) {
+  const audio = new Audio(source)
+  wordPlayer = audio
+  const onError = () => {
+    if (wordPlayer === audio) status.value = failure
+  }
+  audio.addEventListener('error', onError, { once: true })
+  void audio.play().catch(onError)
+}
 function makeSound(value: string, status = audioMessage, useFrequencyAudio = false) {
   stopSound()
   status.value = ''
   const source = wordAudio['./pronunciation/' + value.trim().toLowerCase() + '.wav']
   if (source) {
-    const audio = new Audio(source)
-    wordPlayer = audio
-    const onError = () => {
-      if (wordPlayer === audio) status.value = '单词音频暂时无法播放，请重试。'
-    }
-    audio.addEventListener('error', onError, { once: true })
-    void audio.play().catch(onError)
+    playAudioFile(source, status, '单词音频暂时无法播放，请重试。')
     return
   }
   if (useFrequencyAudio) {
@@ -251,6 +255,10 @@ function playCourseWord(word: string) {
 function clearCourseAudio() {
   stopSound()
   courseAudioMessage.value = ''
+}
+function playQuestLine(source: string) {
+  clearCourseAudio()
+  playAudioFile(source, courseAudioMessage, '线索音频暂时无法播放，可以查看字幕。')
 }
 function closeDialog() {
   if (busy.value) return
@@ -460,9 +468,12 @@ async function restoreBackup() {
             <button v-for="tab in drills" :key="tab.id" type="button" :aria-pressed="libraryTab === tab.id" @click="libraryTab = tab.id">{{ tab.label }}</button>
             <button type="button" :aria-pressed="libraryTab === 'general'" @click="libraryTab = 'general'">综合练习</button>
             <button type="button" :aria-pressed="libraryTab === 'frequency'" @click="libraryTab = 'frequency'">3500 高频词</button>
+            <button type="button" :aria-pressed="libraryTab === 'quests'" @click="libraryTab = 'quests'">英语闯关</button>
           </div>
           <FrequencyPractice v-if="libraryTab === 'frequency'" :audio-message="courseAudioMessage"
             @play="playCourseWord" @change-word="clearCourseAudio" />
+          <EnglishQuests v-else-if="libraryTab === 'quests'" :audio-message="courseAudioMessage"
+            @listen="playQuestLine" @pronounce="playCourseWord" @change-task="clearCourseAudio" />
           <div v-else class="library-grid">
             <article v-for="sample in visibleSamples" :key="sample.key" class="panel library-card">
               <span class="tag">{{ categories[sample.category] }}</span>
