@@ -140,11 +140,11 @@ onUnmounted(() => {
   z-index: 20;
   overflow: auto;
   padding: 12px;
-  background: #fff;
-  border: 1px solid #d7e3fa;
-  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: 16px;
   color: var(--ink);
-  box-shadow: 0 8px 28px #1d367933;
+  box-shadow: var(--shadow);
   font-size: .9rem;
   overflow-wrap: anywhere;
 }

@@ -339,33 +339,31 @@ onUnmounted(() => emit('changeTask'))
 </template>
 
 <style scoped>
-.quests { max-width: 860px; }
-.quest-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
-.quest-heading h2 { font-size: 1.2rem; }
-.quest-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
-[data-scene] { --quest-color: #234caf; --quest-tint: #eef4ff; }
-[data-scene="restaurant"] { --quest-color: #835219; --quest-tint: #fff5e7; }
-[data-scene="hotel"] { --quest-color: #1a6757; --quest-tint: #e8f6f0; }
-.quest-picker button { display: grid; gap: 4px; text-align: left; padding: 13px; color: var(--quest-color); background: #fff; border: 1px solid var(--border); }
-.quest-picker button[aria-pressed="true"] { background: var(--quest-tint); border-color: var(--quest-color); }
+.quests { max-width: 56rem; margin-inline: auto; }
+.quest-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 16px; }
+.quest-heading h2 { font-size: clamp(1.25rem, 3vw, 1.6rem); letter-spacing: -.025em; }
+.quest-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.quest-picker button { display: grid; gap: 4px; min-height: 54px; text-align: start; padding: 12px; color: var(--ink); background: var(--surface); border: 1px solid var(--control-border); }
+.quest-picker button[aria-pressed="false"]:hover { background: var(--surface-soft); }
+.quest-picker button[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--accent); }
 .quest-picker span { font-size: .82rem; color: var(--muted); }
-.mission { display: grid; gap: 12px; border-top: 4px solid var(--quest-color); }
+.mission { display: grid; gap: 16px; }
 .mission h3:focus { outline: none; }
 .mission-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; list-style: none; padding: 0; margin: 0; }
 .mission-trail li { color: var(--muted); font-size: .84rem; }
-.mission-trail li[aria-current] { color: var(--quest-color); font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
-.mission-trail .reached { color: var(--quest-color); }
+.mission-trail li[aria-current] { color: var(--accent); font-weight: 730; text-decoration: underline; text-underline-offset: 4px; }
+.mission-trail .reached { color: var(--accent); }
 .mission-trail .reached::before { content: '✓ '; }
-.mission-clue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; background: var(--quest-tint); border-radius: 10px; }
+.mission-clue { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 8px 12px; background: var(--surface-soft); border-radius: var(--radius-control); }
 .mission-clue p { flex: 1 0 100%; }
-.clue-speaker { font-weight: 750; color: var(--quest-color); }
+.clue-speaker { font-weight: 680; color: var(--ink); }
 .route-map { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.route-map button { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; min-height: 52px; padding: 9px 12px; border: 1px solid var(--border); background: white; color: var(--quest-color); }
-.route-map button:hover:not(:disabled) { border-color: var(--quest-color); background: var(--quest-tint); }
+.route-map button { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 52px; padding: 8px 12px; border: 1px solid var(--control-border); background: var(--surface); color: var(--ink); text-align: start; }
+.route-map button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-tint); }
 .route-result { padding: 7px 12px; }
-.arrival { color: var(--quest-color); }
+.arrival { color: var(--accent); }
 .mission-form { max-width: 620px; }
-.mission-form mark { background: var(--quest-tint); color: var(--quest-color); border-radius: 3px; }
+.mission-form mark { background: var(--accent-tint); color: var(--accent); border-radius: 3px; }
 @media (max-width: 620px) {
   .quest-picker, .route-map { grid-template-columns: 1fr; }
   .quest-picker button { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }

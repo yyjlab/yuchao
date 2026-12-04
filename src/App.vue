@@ -6,6 +6,7 @@ import FrequencyPractice from './FrequencyPractice.vue'
 import WordLookup from './WordLookup.vue'
 import { playFrequencyAudio } from './frequency-audio'
 import { drills, type Drill } from './training'
+import studyDesk from './study-desk.jpg'
 
 const EnglishQuests = defineAsyncComponent(() => import('./EnglishQuests.vue'))
 const wordAudio = import.meta.glob<string>('./pronunciation/*.wav', { eager: true, query: '?url', import: 'default' })
@@ -44,6 +45,7 @@ const error = ref('')
 const feedback = ref('')
 const busy = ref(false)
 const dialog = ref<HTMLDialogElement | null>(null)
+const mainContent = ref<HTMLElement | null>(null)
 const importFile = ref<HTMLInputElement | null>(null)
 const pendingRestore = ref<{ file: File; preview: BackupPreview } | null>(null)
 const mode = ref<'add' | 'practice' | 'history' | null>(null)
@@ -153,10 +155,21 @@ onUnmounted(() => {
 })
 
 function pickView(next: View) {
+  const changed = view.value !== next
   view.value = next
   feedback.value = ''
   if (next !== 'settings' && !loading.value) void load()
   if (next === 'library' && !samples.value.length) void loadSamples()
+  if (changed) {
+    void nextTick(() => {
+      mainContent.value?.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    })
+  }
+}
+function openPracticeTrack(tab: 'frequency' | 'quests') {
+  libraryTab.value = tab
+  pickView('library')
 }
 async function openDialog(next: 'add' | 'practice' | 'history') {
   dialogError.value = ''
@@ -377,6 +390,7 @@ async function restoreBackup() {
 </script>
 
 <template>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
   <div class="shell">
     <aside class="sidebar">
       <button class="brand" type="button" @click="pickView('today')" aria-label="yuchao 首页">
@@ -387,43 +401,43 @@ async function restoreBackup() {
         <button v-for="item in nav" :key="item.id" type="button" :class="{ selected: view === item.id }"
           :aria-current="view === item.id ? 'page' : undefined" @click="pickView(item.id)">
           <span class="nav-icon" aria-hidden="true">{{ item.icon }}</span>
-          <span>{{ item.label }}</span><span v-if="item.id === 'review' && due.length" class="nav-count">{{ due.length }}</span>
+          <span class="nav-label">{{ item.label }}</span><span v-if="item.id === 'review' && due.length" class="nav-count">{{ due.length }}</span>
         </button>
       </nav>
       <a class="resource" href="https://www.chinaielts.org/prepare" target="_blank" rel="noopener noreferrer">
-        <span aria-hidden="true">□</span> 雅思官方备考
+        雅思官方备考 <span aria-hidden="true">↗</span>
       </a>
     </aside>
 
     <div class="workspace">
-      <header class="topbar">
-        <span>{{ nav.find(item => item.id === view)?.label }}</span>
-        <span class="date">{{ today }}</span>
+      <header v-if="view === 'today'" class="topbar">
+        <span class="view-label">今日练习</span>
+        <time class="date" :datetime="localDay(data.now)">{{ today }}</time>
       </header>
-      <main>
+      <main id="main-content" ref="mainContent" tabindex="-1">
         <div v-if="error" class="alert" role="alert">
           {{ error }} <button class="text-button" :disabled="loading" @click="load">重新连接</button>
         </div>
         <p v-if="feedback" class="toast" role="status">{{ feedback }}</p>
 
         <template v-if="view === 'today'">
-          <section class="hero">
+          <section class="hero" aria-labelledby="today-title">
+            <img class="hero-visual" :src="studyDesk" width="1280" height="720" alt="" decoding="async" fetchpriority="high">
             <div class="hero-content">
-              <span class="hero-kicker"><span aria-hidden="true"></span> 今日学习</span>
-              <h1>今天，练一点英语。</h1>
-              <p>先试着回忆，再核对答案。把今天的错题留给下一次练习。</p>
+              <h1 id="today-title">今天，练一点英语。</h1>
+              <p v-if="due.length">还有 {{ due.length }} 道到期的错题可以重做。</p>
+              <p v-else-if="suggested && 'title' in suggested">今日推荐 · {{ suggested.title }}</p>
               <div class="actions">
                 <button class="primary" :disabled="!ready" @click="start(suggested)">{{ due.length ? '开始复习' : suggested ? '开始今日任务' : '打开练习库' }}</button>
                 <button class="secondary" :disabled="!ready" @click="openAdd()">记一条错题</button>
               </div>
             </div>
-            <div class="hero-art" aria-hidden="true"><i></i><i></i><i></i><b>Y.</b></div>
           </section>
 
           <section class="stats" aria-label="学习概况">
-            <article><span>今日待复习</span><strong>{{ due.length }}</strong><small>到期可以重做的错题</small></article>
-            <article><span>今日已复习</span><strong>{{ data.reviewedToday }}</strong><small>今天完成的复习次数</small></article>
-            <article><span>正在复习的题</span><strong>{{ active.length }}</strong><small>包含待复习和已排期的题</small></article>
+            <article><span>今日待复习</span><strong>{{ due.length }}</strong></article>
+            <article><span>今日已复习</span><strong>{{ data.reviewedToday }}</strong></article>
+            <article><span>复习中的题</span><strong>{{ active.length }}</strong></article>
           </section>
 
           <div class="today-grid">
@@ -442,9 +456,18 @@ async function restoreBackup() {
                 <button v-if="task.next" class="soft-button" :disabled="!ready" @click="openSample(task.next)">开始</button>
               </div>
             </section>
-            <section class="panel method">
-              <header class="panel-head"><h2>怎么练更容易记住</h2></header>
-              <ol><li>先从记忆里说或写出来。</li><li>核对答案，用自己的话解释差异。</li><li>到期再做一次，看看还记不记得。</li></ol>
+            <section class="panel practice-tracks">
+              <header class="panel-head"><h2>专项练习</h2></header>
+              <button class="practice-track" type="button" @click="openPracticeTrack('frequency')">
+                <span class="track-icon" aria-hidden="true">Aa</span>
+                <span><strong>3500 高频词</strong><small>从入门到提升，练词和造句</small></span>
+                <span class="track-arrow" aria-hidden="true">›</span>
+              </button>
+              <button class="practice-track" type="button" @click="openPracticeTrack('quests')">
+                <span class="track-icon" aria-hidden="true">◇</span>
+                <span><strong>英语闯关</strong><small>机场、餐厅和酒店对话</small></span>
+                <span class="track-arrow" aria-hidden="true">›</span>
+              </button>
               <button class="text-button" @click="pickView('settings')">了解学习方法</button>
             </section>
           </div>
@@ -462,7 +485,7 @@ async function restoreBackup() {
         </template>
 
         <template v-else-if="view === 'library'">
-          <section class="page-head"><h1>练习库</h1><p>挑一道题开始做。核对答案后，保存结果并安排下一次复习。</p></section>
+          <section class="page-head"><h1>练习库</h1></section>
           <p v-if="samplesError" class="alert" role="alert">{{ samplesError }} <button class="text-button" @click="loadSamples">重新加载</button></p>
           <div class="drill-tabs" role="group" aria-label="选择训练方式">
             <button v-for="tab in drills" :key="tab.id" type="button" :aria-pressed="libraryTab === tab.id" @click="libraryTab = tab.id">{{ tab.label }}</button>
@@ -494,7 +517,7 @@ async function restoreBackup() {
         </template>
 
         <template v-else-if="view === 'review'">
-          <section class="page-head"><h1>待复习</h1><p>打开题目先自己做一遍，再看参考答案。</p></section>
+          <section class="page-head"><h1>待复习</h1></section>
           <section class="panel">
             <header class="panel-head"><h2>已到期 · {{ due.length }}</h2></header>
             <div v-for="card in due" :key="card.id" class="list-row">
@@ -514,7 +537,7 @@ async function restoreBackup() {
 
         <template v-else-if="view === 'notes'">
           <section class="page-head page-actions">
-            <div><h1>错题记录</h1><p>把不确定的题、听错的词和用不顺的表达收在这里。</p></div>
+            <h1>错题记录</h1>
             <button class="primary" :disabled="!ready" @click="openAdd()">记一条错题</button>
           </section>
           <section class="panel">
@@ -546,7 +569,7 @@ async function restoreBackup() {
         </template>
 
         <template v-else>
-          <section class="page-head"><h1>学习与数据</h1><p>了解复习规则，或把记录带到另一台设备。</p></section>
+          <section class="page-head"><h1>学习与数据</h1></section>
           <div class="today-grid settings">
             <section class="panel method">
               <header class="panel-head"><h2>学习方法</h2></header>
@@ -555,6 +578,7 @@ async function restoreBackup() {
                 <li><strong>自我解释。</strong>核对时写一句为什么错，或者用相同表达造个句子。<a href="https://doi.org/10.1207/s15516709cog1803_3" target="_blank" rel="noopener noreferrer">研究</a></li>
                 <li><strong>间隔练习。</strong>答对按 1、3、7、14、30 天逐步拉开，答错第二天再练。具体间隔是应用默认值。<a href="https://digitalcommons.usf.edu/psy_facpub/1766/" target="_blank" rel="noopener noreferrer">研究</a></li>
               </ol>
+              <a class="mobile-resource" href="https://www.chinaielts.org/prepare" target="_blank" rel="noopener noreferrer">雅思官方备考 ↗</a>
             </section>
             <section class="panel method">
               <header class="panel-head"><h2>数据备份与恢复</h2></header>

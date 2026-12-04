@@ -300,20 +300,21 @@ onUnmounted(() => emit('changeWord'))
 </template>
 
 <style scoped>
-.frequency-practice { max-width: 760px; }
+.frequency-practice { max-width: 56rem; margin-inline: auto; }
 .frequency-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
-.frequency-head h2 { font-size: 1.2rem; }
+.frequency-head h2 { font-size: clamp(1.25rem, 3vw, 1.6rem); letter-spacing: -.025em; }
 .rank-input { width: 5.5rem; }
 .frequency-levels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.frequency-levels button { display: grid; gap: 3px; min-height: 54px; padding: 8px 10px; text-align: left; color: var(--ink); background: white; border: 1px solid var(--border); }
-.frequency-levels button[aria-pressed="true"] { border-color: var(--blue); background: #edf3ff; color: var(--blue); }
+.frequency-levels button { display: grid; gap: 4px; min-height: 58px; padding: 8px 12px; text-align: start; color: var(--ink); background: var(--surface); border: 1px solid var(--control-border); }
+.frequency-levels button[aria-pressed="false"]:hover { background: var(--surface-soft); }
+.frequency-levels button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
 .frequency-levels span, .frequency-source { font-size: .82rem; color: var(--muted); }
-.level-position { margin: 10px 0; }
-.frequency-blank { white-space: nowrap; color: var(--blue); }
-.frequency-step { max-width: 630px; }
+.level-position { margin: 12px 0 16px; }
+.frequency-blank { white-space: nowrap; color: var(--accent); }
+.frequency-step { max-width: 42rem; }
 .frequency-pattern { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 .frequency-model { display: grid; gap: 2px; }
-.frequency-navigation { margin-top: 18px; }
+.frequency-navigation { margin-top: 20px; }
 @media (max-width: 540px) {
   .frequency-levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
