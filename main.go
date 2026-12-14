@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
 )
 
 const (
@@ -78,6 +79,17 @@ type app struct {
 const cardColumns = "id, prompt, answer, category, reason, source, stage, due_at, created_at, audio_text, archived, exercise_key"
 const reviewColumns = "id, card_id, result, attempt, explanation, reviewed_at"
 
+func init() {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		for _, pragma := range []string{"PRAGMA foreign_keys = ON", "PRAGMA busy_timeout = 5000"} {
+			if _, err := conn.ExecContext(context.Background(), pragma, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func main() {
 	db, err := openDB(env("YUCHAO_DB", "data/yuchao.sqlite"))
 	if err != nil {
@@ -95,8 +107,11 @@ func main() {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
+		cancel()
 		wait, stop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer stop()
 		if err := server.Shutdown(wait); err != nil {
@@ -107,6 +122,7 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-stopped
 }
 
 func env(name, defaultValue string) string {
@@ -126,12 +142,6 @@ func openDB(file string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	for _, pragma := range []string{"PRAGMA foreign_keys = ON", "PRAGMA busy_timeout = 5000"} {
-		if _, err = db.Exec(pragma); err != nil {
-			db.Close()
-			return nil, err
-		}
-	}
 	if err = migrate(db); err != nil {
 		db.Close()
 		return nil, err
@@ -290,14 +300,15 @@ func dbError(w http.ResponseWriter, err error) {
 	fail(w, 500, "暂时无法读写学习数据，请稍后重试")
 }
 func readJSON(w http.ResponseWriter, r *http.Request, out any, max int64) bool {
-	if !strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
 		fail(w, 415, "请使用 JSON 请求")
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, max)
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
-	err := d.Decode(out)
+	err = d.Decode(out)
 	if err == nil {
 		if trailing := d.Decode(new(any)); trailing != io.EOF {
 			if trailing == nil {
@@ -468,7 +479,8 @@ func (a *app) backup(w http.ResponseWriter, r *http.Request) {
 		dbError(w, err)
 		return
 	}
-	data, err := json.Marshal(Backup{App: "yuchao", Version: backupVersion, ExportedAt: stamp(a.now()), Cards: cards, Reviews: reviews})
+	now := a.now()
+	data, err := json.Marshal(Backup{App: "yuchao", Version: backupVersion, ExportedAt: stamp(now), Cards: cards, Reviews: reviews})
 	if err != nil {
 		dbError(w, err)
 		return
@@ -478,7 +490,7 @@ func (a *app) backup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Content-Disposition", "attachment; filename=yuchao-"+a.now().In(studyZone).Format("2006-01-02")+".json")
+	w.Header().Set("Content-Disposition", "attachment; filename=yuchao-"+now.In(studyZone).Format("2006-01-02")+".json")
 	if _, err = w.Write(data); err != nil {
 		log.Printf("download: %v", err)
 	}

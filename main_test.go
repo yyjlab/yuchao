@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -32,6 +35,59 @@ func call(t *testing.T, handler http.Handler, method, path string, body []byte, 
 		t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, wantStatus, w.Body)
 	}
 	return w.Body.Bytes()
+}
+
+func TestSQLitePragmasAfterReconnect(t *testing.T) {
+	ctx := context.Background()
+	db, err := openDB(filepath.Join(t.TempDir(), "yuchao.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	err = conn.Raw(func(any) error { return driver.ErrBadConn })
+	if !errors.Is(err, driver.ErrBadConn) {
+		t.Fatalf("discard connection: %v", err)
+	}
+	for _, pragma := range []struct {
+		query string
+		want  int
+	}{
+		{"PRAGMA foreign_keys", 1},
+		{"PRAGMA busy_timeout", 5000},
+	} {
+		var got int
+		if err := db.QueryRowContext(ctx, pragma.query).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != pragma.want {
+			t.Errorf("%s = %d, want %d", pragma.query, got, pragma.want)
+		}
+	}
+}
+
+func TestCardRequestContentType(t *testing.T) {
+	handler := newTestApp(t, time.Date(2026, 11, 27, 13, 0, 0, 0, time.UTC))
+	for _, test := range []struct {
+		contentType string
+		want        int
+	}{
+		{"application/json-invalid", http.StatusUnsupportedMediaType},
+		{"Application/JSON; charset=utf-8", http.StatusCreated},
+	} {
+		body := []byte(`{"prompt":"hello","answer":"你好","category":"vocabulary"}`)
+		r := httptest.NewRequest(http.MethodPost, "/api/cards", bytes.NewReader(body))
+		r.Header.Set("Content-Type", test.contentType)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != test.want {
+			t.Errorf("%s: got %d, want %d", test.contentType, w.Code, test.want)
+		}
+	}
 }
 
 func TestReviewBackupRestore(t *testing.T) {

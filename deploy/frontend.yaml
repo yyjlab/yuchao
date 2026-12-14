@@ -58,10 +58,11 @@ kind: Service
 metadata:
   name: yuchao-fe
 spec:
-  type: ClusterIP
+  type: NodePort
   selector:
     app.kubernetes.io/name: yuchao-fe
   ports:
     - name: http
       port: 8080
       targetPort: http
+      nodePort: 30080

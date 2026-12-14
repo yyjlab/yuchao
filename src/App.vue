@@ -38,6 +38,8 @@ const view = ref<View>('today')
 const data = ref<Dashboard>({ cards: [], reviewedToday: 0, now: new Date().toISOString() })
 const samples = ref<Sample[]>([])
 const samplesError = ref('')
+const samplesLoading = ref(false)
+const samplesReady = ref(false)
 const ready = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -123,17 +125,33 @@ const post = (payload: unknown, method = 'POST'): RequestInit => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
 })
 const message = (cause: unknown) => cause instanceof Error ? cause.message : '操作失败，请再试一次。'
+let dashboardRequest = 0
 async function load() {
+  const id = ++dashboardRequest
   loading.value = true
   error.value = ''
-  try { data.value = await request<Dashboard>('/api/cards'); ready.value = true }
-  catch (cause) { error.value = message(cause) }
-  finally { loading.value = false }
+  try {
+    const dashboard = await request<Dashboard>('/api/cards')
+    if (id === dashboardRequest) {
+      data.value = dashboard
+      ready.value = true
+    }
+  } catch (cause) {
+    if (id === dashboardRequest) error.value = message(cause)
+  } finally {
+    if (id === dashboardRequest) loading.value = false
+  }
 }
 async function loadSamples() {
+  if (samplesLoading.value) return
+  samplesLoading.value = true
   samplesError.value = ''
-  try { samples.value = await request<Sample[]>('/api/samples') }
+  try {
+    samples.value = await request<Sample[]>('/api/samples')
+    samplesReady.value = true
+  }
   catch (cause) { samplesError.value = message(cause) }
+  finally { samplesLoading.value = false }
 }
 let dayTimer: number | undefined
 function refreshIfNewDay() {
@@ -156,7 +174,7 @@ function pickView(next: View) {
   view.value = next
   feedback.value = ''
   if (next !== 'settings' && !loading.value) void load()
-  if (next === 'library' && !samples.value.length) void loadSamples()
+  if (next === 'library' && !samplesReady.value) void loadSamples()
 }
 async function openDialog(next: 'add' | 'practice' | 'history') {
   dialogError.value = ''
@@ -182,6 +200,7 @@ function start(card?: Card | Sample, free = false) {
   explanation.value = ''
   revealed.value = false
   audioMessage.value = ''
+  if ('id' in card && card.exerciseKey && !samplesReady.value) void loadSamples()
   void openDialog('practice')
 }
 function openSample(sample: Sample) {
@@ -333,7 +352,8 @@ async function exportBackup() {
     const raw = await response.blob()
     const link = document.createElement('a')
     link.href = URL.createObjectURL(raw)
-    link.download = 'yuchao-' + data.value.now.slice(0, 10) + '.json'
+    const disposition = response.headers.get('Content-Disposition')
+    link.download = disposition?.match(/filename=(yuchao-\d{4}-\d{2}-\d{2}\.json)$/)?.[1] ?? 'yuchao.json'
     document.body.append(link); link.click(); link.remove()
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000)
     feedback.value = '已生成备份，请把下载的文件保存到集群之外。'
@@ -476,9 +496,9 @@ async function restoreBackup() {
             @listen="playQuestLine" @pronounce="playCourseWord" @change-task="clearCourseAudio" />
           <div v-else class="library-grid">
             <article v-for="sample in visibleSamples" :key="sample.key" class="panel library-card">
-              <span class="tag">{{ categories[sample.category] }}</span>
+              <span class="tag">{{ categories[sampleCards.get(sample.key)?.category ?? sample.category] }}</span>
               <h2>{{ sample.title }}</h2>
-              <p data-word-lookup>{{ sample.prompt }}</p>
+              <p data-word-lookup>{{ sampleCards.get(sample.key)?.prompt ?? sample.prompt }}</p>
               <div class="actions">
                 <template v-if="sampleCards.get(sample.key)?.archived">
                   <span class="date">已归档</span><button class="text-button" @click="showArchived = true; pickView('notes')">去错题记录恢复</button>
@@ -611,6 +631,10 @@ async function restoreBackup() {
           <p v-if="record.attempt">{{ chosenSample?.drill === 'composition' ? '我的初稿' : '我的作答' }} · {{ record.attempt }}</p>
           <p v-if="record.explanation">{{ chosenSample?.drill === 'composition' ? '我的修改稿' : '我的理解' }} · {{ record.explanation }}</p>
         </article>
+      </div>
+      <div v-else-if="mode === 'practice' && chosen && 'id' in chosen && chosen.exerciseKey && !samplesReady" class="form">
+        <p v-if="samplesLoading" class="muted" role="status">正在读取练习题型…</p>
+        <p v-else class="alert" role="alert">{{ samplesError }} <button class="text-button" @click="loadSamples">重试</button></p>
       </div>
       <TrainingPractice v-else-if="mode === 'practice' && chosen && chosenSample?.drill"
         :drill="chosenSample.drill" :goal="chosenSample.goalWords" :prompt="chosen.prompt" :answer="chosen.answer"

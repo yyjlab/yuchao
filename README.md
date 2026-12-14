@@ -111,62 +111,30 @@ kubectl apply -f /opt/yuchao/frontend.yaml
 kubectl rollout status deployment/yuchao-fe --timeout=180s
 ```
 
-先运行 `kubectl port-forward service/yuchao-fe 8080:8080`。再从同一台机器的另一个终端核对首页和 API，预期都返回 `200`。
+前端 Service 使用固定 NodePort `30080`。从 VMware 宿主机的浏览器打开 [http://192.168.10.100:30080](http://192.168.10.100:30080/)。
+
+已部署的集群可以只更新前端 Service。在 `master01` 执行下面的命令，将 `8080` 映射到节点的 `30080`。后续发布使用已更新的 `frontend.yaml`。
 
 ```bash
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/samples
+kubectl -n default patch service yuchao-fe --type=strategic \
+  -p '{"spec":{"type":"NodePort","ports":[{"port":8080,"nodePort":30080}]}}'
 ```
 
-### 旧版单镜像流水线
-
-发布前从有权限的终端核对当前集群、工作节点和存储条件：
+在 `master01` 核对 Service 显示 `8080:30080/TCP`，并检查首页和 API，预期两次请求均返回 `200`。
 
 ```bash
-kubectl config current-context
-kubectl get nodes -L kubernetes.io/hostname
-kubectl get storageclass
+kubectl -n default get service yuchao-fe
+curl -fsS -o /dev/null -w '%{http_code}\n' http://192.168.10.100:30080/
+curl -fsS -o /dev/null -w '%{http_code}\n' http://192.168.10.100:30080/api/samples
 ```
 
-**一次性准备。** 为应用创建命名空间。有默认 StorageClass 时直接创建 PVC：
+### 通过 Jenkins 发布更新
 
-```bash
-kubectl create namespace yuchao
-kubectl -n yuchao apply -f deploy/pvc.yaml
-```
+首次部署完成后，在 Jenkins 建立 `yuchao-fe` 和 `yuchao-be` 两个 Pipeline Job，均从 Git 仓库读取 [Jenkinsfile](Jenkinsfile)。执行节点需要 Linux、Docker、kubectl，以及已登录的 ACR 和有权更新目标 Deployment 的 kubeconfig。运行前核对执行节点上的 Kubernetes context 和 `default` 命名空间。
 
-如果实验集群仍没有默认 StorageClass，先创建命名空间，然后按下面的方式替代上述 PVC 创建步骤。登录选定的工作节点，仅一次创建数据库目录。容器内应用使用 UID 和 GID `10001`：
+运行对应的 Job 会构建镜像、推送到 ACR、更新同名 Deployment 并等待就绪。镜像标签由 Git 提交号和构建号组成。后端镜像在构建时运行 Go 测试，前端镜像运行 TypeScript 检查和构建。后端单副本升级会短暂停机。
 
-```bash
-install -d -m 0750 -o 10001 -g 10001 /var/lib/yuchao
-```
-
-把 `deploy/local-storage.example.yaml` 里的 `REPLACE_WITH_NODE_HOSTNAME_LABEL` 替换为所选节点的实际标签值，再创建本地 PV 和对应的 PVC：
-
-```bash
-kubectl apply -f deploy/local-storage.example.yaml
-sed '/^spec:/a\  storageClassName: yuchao' deploy/pvc.yaml | kubectl -n yuchao apply -f -
-```
-
-本地卷配置使用 `Retain`；在首个 Pod 调度之前，`WaitForFirstConsumer` 对应的 PVC 处于 `Pending` 是正常的。节点不可用时，从外部备份恢复到新节点或新集群。
-
-**每次发布。** Jenkins 中建立名为 `yuchao` 的 Pipeline，选择从项目的 Git 仓库读取 `Jenkinsfile`。执行节点需要 Linux、Docker、kubectl，以及到镜像仓库和 Kubernetes API 的网络。凭据放在 Jenkins，应用命名空间内也需要能拉取目标镜像。私有仓库请先为该命名空间的默认 ServiceAccount 配置 `imagePullSecrets`。
-
-| 参数 | 填写方式 |
-| --- | --- |
-| `DEPLOY` | 默认关闭，只构建并测试镜像。勾选后才推送和部署。 |
-| `IMAGE_REPO` | 镜像完整地址，最后一段是 `/yuchao`。 |
-| `REGISTRY_CREDENTIAL` | Jenkins 用户名密码凭据，默认 `yuchao-registry`。 |
-| `KUBECONFIG_CREDENTIAL` | Jenkins Secret file 凭据，默认 `yuchao-kubeconfig`。 |
-| `KUBE_CONTEXT` | kubeconfig 中经核对的目标 context。 |
-
-流水线构建前端，运行 Go 测试，生成带 Git 提交号和构建号的镜像，最后检查 Deployment 是否就绪。SQLite 版本单副本运行，升级换镜像期间会有短暂停机。
-
-**手动验证。** 从能访问集群 API 的终端运行端口转发，使用该终端所在电脑的 [http://127.0.0.1:8080](http://127.0.0.1:8080) 访问。第一版用于本机或受控的实验网络，应用没有登录功能：
-
-```bash
-kubectl -n yuchao port-forward service/yuchao 8080:8080
-```
+应用没有登录功能，备份和写入接口向能访问应用的设备开放。只在本机或受控实验网络中使用。
 
 ## 数据迁移
 
