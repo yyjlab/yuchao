@@ -8,6 +8,7 @@ import ctypes
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import espeakng_loader
 import lameenc
@@ -52,11 +53,13 @@ def new_encoder(sample_rate, bit_rate=24):
     return encoder
 
 
-def build_frequency_audio(synthesize, sample_rate, padding):
+def build_frequency_audio(synthesize, sample_rate, padding, staging):
     course = json.loads((ROOT / "src/frequency-course.json").read_text(encoding="utf-8"))
     words = [item[0] for item in course["items"]]
-    output = ROOT / "src/frequency-audio"
-    output.mkdir(exist_ok=True)
+    if not words or len(set(words)) != len(words):
+        raise ValueError("The course must contain distinct words")
+    output = staging / "frequency-audio"
+    output.mkdir()
     clips = {}
     for offset in range(0, len(words), GROUP_SIZE):
         group = offset // GROUP_SIZE
@@ -76,14 +79,14 @@ def build_frequency_audio(synthesize, sample_rate, padding):
     source = {"engine": "eSpeak NG via espeakng-loader 0.2.4", "voice": "en-us",
               "url": "https://github.com/espeak-ng/espeak-ng"}
     index = {"source": source, "clips": clips}
-    (ROOT / "src/frequency-audio.json").write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
+    (staging / "frequency-audio.json").write_text(json.dumps(index, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"Generated {len(clips)} clips in {group + 1} files.")
 
 
-def build_quest_audio(synthesize, sample_rate, padding):
+def build_quest_audio(synthesize, sample_rate, padding, staging):
     quests = json.loads((ROOT / "src/english-quests.json").read_text(encoding="utf-8"))
-    output = ROOT / "src/quest-audio"
-    output.mkdir(exist_ok=True)
+    output = staging / "quest-audio"
+    output.mkdir()
     for quest in quests:
         for index, task in enumerate(quest["tasks"], start=1):
             encoder = new_encoder(sample_rate, 40)
@@ -117,7 +120,17 @@ def main():
     voice.espeak_SetSynthCallback(collect)
     try:
         build = build_quest_audio if args.quests else build_frequency_audio
-        build(synthesize, sample_rate, padding)
+        src = ROOT / "src"
+        with TemporaryDirectory(prefix=".audio-", dir=src) as temp:
+            staging = Path(temp)
+            build(synthesize, sample_rate, padding, staging)
+            for asset in sorted(staging.glob("*/*.mp3")):
+                target = src / asset.relative_to(staging)
+                target.parent.mkdir(exist_ok=True)
+                asset.replace(target)
+            index = staging / "frequency-audio.json"
+            if index.exists():
+                index.replace(src / index.name)
     finally:
         voice.espeak_Terminate()
 
